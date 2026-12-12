@@ -320,6 +320,7 @@ Pure validation and formatting helpers:
 - `currentDateString`
 - `currentMonthString`
 - `roundMoney`
+- `amountValidationMessage` (shared transaction/budget amount rules, including overflow protection)
 - `validationError`
 
 "Pure" means they do not read files or send responses, which makes them easy to test.
@@ -360,10 +361,13 @@ A tiny in-memory TTL cache built on `Map`.
 
 - `set(key, value, ttlMs)` stores a value and an expiry timestamp.
 - `get(key)` returns the value or `undefined`; expired entries are removed lazily.
-- `deleteByPrefix(prefix)` removes all keys starting with a prefix.
-- `clear()` empties everything.
+- `deleteByPrefix(prefix)` removes all keys starting with a prefix (used to invalidate one user's summary).
 
 It is per process. Restarting the server clears it. It is not shared across multiple server processes. Redis would be the production equivalent.
+
+#### `src/utils/summaryCache.js`
+
+Defines the per-user summary cache key and the invalidation helper. Both the summary service (reads) and transaction service (writes) use this file, so the key format cannot drift.
 
 #### `src/utils/token.js`
 
@@ -491,7 +495,7 @@ Route order matters. For example, a literal route such as `/summary` must be reg
 
 #### `src/routes/summary.routes.js`
 
-Requires auth, then `GET /summary`.
+Requires auth, validates that no query parameters were supplied, then `GET /summary`.
 
 #### `src/routes/budget.routes.js`
 
@@ -536,6 +540,10 @@ They check types, ranges, lengths, allowed fields, supported query parameters, d
 #### `src/middleware/validateBudget.middleware.js`
 
 Validates budget creation, updates, and the optional month filter. Unknown fields and query parameters are rejected.
+
+#### `src/middleware/validateSummary.middleware.js`
+
+The summary endpoint has no supported query parameters. This middleware rejects any that are supplied instead of silently ignoring them and returning all-time totals.
 
 #### `src/middleware/notFound.middleware.js`
 
@@ -624,19 +632,19 @@ Tests never touch your real data.
 
 #### `tests/users.test.js`
 
-Covers registration success, validation failures, duplicate email, login success/failure, password hash non-exposure, and malformed JSON.
+Covers registration success, validation failures, unknown fields, duplicate email, login success/failure, bcrypt byte limits, oversized bodies, password hash non-exposure, and malformed JSON.
 
 #### `tests/transactions.test.js`
 
-Covers auth requirements, create, validation, user isolation, filters, get one, update, delete, and missing IDs.
+Covers auth requirements, malformed/expired/missing-user tokens, create, validation, unknown fields, user isolation, filters, get one, update, delete, and missing IDs.
 
 #### `tests/summary.test.js`
 
-Covers summary math, category grouping, monthly trends, empty summaries, caching, cache invalidation, and user isolation.
+Covers summary math, category grouping, monthly trends, empty summaries, caching, cache invalidation after create/update/delete, CORS-exposed cache headers, and user isolation.
 
 #### `tests/budgets.test.js`
 
-Covers auth, creation, duplicate prevention, validation, spending calculations, update/status transitions, and user isolation.
+Covers auth, creation, duplicate prevention, validation, spending calculations, update/status transitions, duplicate update prevention, and user isolation.
 
 #### `tests/health.test.js`
 
@@ -724,15 +732,16 @@ Authentication answers: **Who are you?**
 
 1. Registration stores a bcrypt hash, never the plain password.
 2. Login compares the supplied password using `bcrypt.compare`.
-3. On success, the server signs a JWT containing the user's ID.
-4. The client sends the token on later requests:
+3. Unknown emails still run a comparison against a dummy hash so response timing does not obviously reveal registered addresses.
+4. On success, the server signs a JWT containing the user's ID.
+5. The client sends the token on later requests:
 
 ```http
 Authorization: Bearer <token>
 ```
 
-5. `auth.middleware.js` verifies the signature and expiry.
-6. The server loads the user by ID and sets `req.user`.
+6. `auth.middleware.js` verifies the signature and expiry.
+7. The server loads the user by ID and sets `req.user`.
 
 ### Authorization
 
@@ -977,39 +986,40 @@ Create two users and prove that one cannot see the other's transaction. Then tes
 25. `src/utils/cache.js`
 26. `src/services/summary.service.js`
 27. `src/controllers/summary.controller.js`
-28. `src/routes/summary.routes.js`
+28. `src/middleware/validateSummary.middleware.js`
+29. `src/routes/summary.routes.js`
 
 Call `/summary` twice and compare `X-Summary-Cache`. Add a transaction and call again.
 
 ### Session 7 — Budgets
 
-29. `src/models/budget.model.js`
-30. `src/services/budget.service.js`
-31. `src/middleware/validateBudget.middleware.js`
-32. `src/controllers/budget.controller.js`
-33. `src/routes/budget.routes.js`
+30. `src/models/budget.model.js`
+31. `src/services/budget.service.js`
+32. `src/middleware/validateBudget.middleware.js`
+33. `src/controllers/budget.controller.js`
+34. `src/routes/budget.routes.js`
 
 Create a budget, add expenses, and watch `spent`, `remaining`, `percentUsed`, and `status`.
 
 ### Session 8 — Global behavior
 
-34. `src/middleware/logger.middleware.js`
-35. `src/middleware/rateLimit.middleware.js`
-36. `src/middleware/notFound.middleware.js`
-37. `src/middleware/error.middleware.js`
+35. `src/middleware/logger.middleware.js`
+36. `src/middleware/rateLimit.middleware.js`
+37. `src/middleware/notFound.middleware.js`
+38. `src/middleware/error.middleware.js`
 
 Review the order in `src/app.js` and explain why each line is where it is.
 
 ### Session 9 — Tests and documentation
 
-38. `tests/helpers/app.js`
-39. `tests/users.test.js`
-40. `tests/transactions.test.js`
-41. `tests/summary.test.js`
-42. `tests/budgets.test.js`
-43. `tests/health.test.js`
-44. `README.md`
-45. `LEARNING_GUIDE.md`
+39. `tests/helpers/app.js`
+40. `tests/users.test.js`
+41. `tests/transactions.test.js`
+42. `tests/summary.test.js`
+43. `tests/budgets.test.js`
+44. `tests/health.test.js`
+45. `README.md`
+46. `LEARNING_GUIDE.md`
 
 Run `npm test`, then pick one test and trace it through every layer.
 

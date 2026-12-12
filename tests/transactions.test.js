@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const jwt = require("jsonwebtoken");
 
 const {
   api,
@@ -14,12 +15,43 @@ test("transaction endpoints require a valid Bearer token", async () => {
   const invalidToken = await api
     .get("/transactions")
     .set(authHeader("this-is-not-a-valid-token"));
+  const malformedHeader = await api
+    .get("/transactions")
+    .set("Authorization", "Token this-is-not-a-bearer-token");
 
   assert.equal(missingToken.status, 401);
   assert.equal(missingToken.body.success, false);
   assert.match(missingToken.body.message, /Authentication required/i);
   assert.equal(invalidToken.status, 401);
   assert.equal(invalidToken.body.message, "Invalid or expired token");
+  assert.equal(malformedHeader.status, 401);
+});
+
+test("authentication rejects expired tokens and tokens for missing users", async () => {
+  const { user } = await registerAndLogin();
+
+  const expiredToken = jwt.sign(
+    { userId: user.id },
+    process.env.JWT_SECRET,
+    { expiresIn: -1 },
+  );
+  const missingUserToken = jwt.sign(
+    { userId: crypto.randomUUID() },
+    process.env.JWT_SECRET,
+    { expiresIn: "1h" },
+  );
+
+  const expired = await api
+    .get("/transactions")
+    .set(authHeader(expiredToken));
+  const missingUser = await api
+    .get("/transactions")
+    .set(authHeader(missingUserToken));
+
+  assert.equal(expired.status, 401);
+  assert.equal(expired.body.message, "Invalid or expired token");
+  assert.equal(missingUser.status, 401);
+  assert.match(missingUser.body.message, /no longer exists/i);
 });
 
 test("POST /transactions creates a transaction for the authenticated user", async () => {
@@ -106,10 +138,30 @@ test("POST /transactions rejects invalid input", async () => {
       (error) => error.field === "amount",
     ),
   );
+
+  const amountThatOverflows = await addTransaction(token, { amount: 1e308 });
+  assert.equal(amountThatOverflows.status, 400);
+  assert.ok(
+    amountThatOverflows.body.errors.some(
+      (error) => error.message === "Amount is too large",
+    ),
+  );
+
+  const unknownField = await api
+    .post("/transactions")
+    .set(authHeader(token))
+    .send({
+      type: "expense",
+      amount: 10,
+      category: "Food",
+      note: "not allowed",
+    });
+  assert.equal(unknownField.status, 400);
+  assert.ok(unknownField.body.errors.some((error) => error.field === "note"));
 });
 
-test("POST /transactions rejects a userId that belongs to another user", async () => {
-  const { token } = await registerAndLogin();
+test("POST /transactions rejects another user's userId and trims the caller's", async () => {
+  const { user, token } = await registerAndLogin();
   const otherUser = await registerAndLogin();
 
   const response = await api
@@ -124,6 +176,19 @@ test("POST /transactions rejects a userId that belongs to another user", async (
 
   assert.equal(response.status, 403);
   assert.match(response.body.message, /own account/i);
+
+  const trimmedUserId = await api
+    .post("/transactions")
+    .set(authHeader(token))
+    .send({
+      userId: `  ${user.id}  `,
+      type: "expense",
+      amount: 100,
+      category: "Food",
+    });
+
+  assert.equal(trimmedUserId.status, 201);
+  assert.equal(trimmedUserId.body.data.userId, user.id);
 });
 
 test("GET /transactions filters by user, type, category, date, month, range, and search", async () => {
@@ -215,6 +280,13 @@ test("GET /transactions filters by user, type, category, date, month, range, and
     .query({ userId: user.id })
     .set(authHeader(token));
   assert.equal(sameUserFilter.body.count, 4);
+
+  const combinedFilters = await api
+    .get("/transactions")
+    .query({ type: "expense", category: "Food", month: "2026-02" })
+    .set(authHeader(token));
+  assert.equal(combinedFilters.body.count, 1);
+  assert.equal(combinedFilters.body.data[0].description, "Snack");
 });
 
 test("GET /transactions validates filters and rejects another user's userId", async () => {
@@ -334,6 +406,12 @@ test("PATCH /transactions/:id updates fields and keeps ownership", async () => {
     .set(authHeader(token))
     .send({ amount: -1 });
   assert.equal(invalidAmount.status, 400);
+
+  const unknownField = await api
+    .patch(`/transactions/${transactionId}`)
+    .set(authHeader(token))
+    .send({ note: "not allowed" });
+  assert.equal(unknownField.status, 400);
 });
 
 test("DELETE /transactions/:id removes the transaction", async () => {

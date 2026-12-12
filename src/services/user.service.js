@@ -1,4 +1,5 @@
 const path = require("path");
+const { randomBytes } = require("crypto");
 const bcrypt = require("bcryptjs");
 
 const env = require("../config/env");
@@ -8,6 +9,17 @@ const { signToken } = require("../utils/token");
 const { createUser, toPublicUser } = require("../models/user.model");
 
 const USERS_FILE = path.join(env.dataDir, "users.json");
+
+// Used only to keep login timing similar for unknown emails. It is not a
+// credential and is regenerated on every server start.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(
+  randomBytes(32).toString("hex"),
+  env.bcryptRounds,
+);
+
+const normalizeEmail = (email) => {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+};
 
 const getUsers = () => {
   return fileStore.readCollection(USERS_FILE);
@@ -19,11 +31,20 @@ const getUserById = async (id) => {
 };
 
 const getUserByEmail = async (email) => {
+  const normalizedEmail = normalizeEmail(email);
+
+  if (!normalizedEmail) {
+    return null;
+  }
+
   const users = await getUsers();
-  const normalizedEmail = email.trim().toLowerCase();
 
   return (
-    users.find((user) => user.email.toLowerCase() === normalizedEmail) || null
+    users.find(
+      (user) =>
+        typeof user.email === "string" &&
+        normalizeEmail(user.email) === normalizedEmail,
+    ) || null
   );
 };
 
@@ -36,11 +57,13 @@ const getUserByEmail = async (email) => {
  */
 const registerUser = async ({ name, email, password }) => {
   const passwordHash = await bcrypt.hash(password, env.bcryptRounds);
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedEmail = normalizeEmail(email);
 
   const newUser = await fileStore.updateCollection(USERS_FILE, (users) => {
     const duplicate = users.find(
-      (user) => user.email.toLowerCase() === normalizedEmail,
+      (user) =>
+        typeof user.email === "string" &&
+        normalizeEmail(user.email) === normalizedEmail,
     );
 
     if (duplicate) {
@@ -68,7 +91,10 @@ const registerUser = async ({ name, email, password }) => {
 const loginUser = async ({ email, password }) => {
   const user = await getUserByEmail(email);
 
-  if (!user) {
+  if (!user || typeof user.passwordHash !== "string") {
+    // Perform a bcrypt comparison even for unknown emails so response timing
+    // does not obviously reveal whether an address is registered.
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     throw ApiError.unauthorized("Invalid email or password");
   }
 

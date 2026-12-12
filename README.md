@@ -161,7 +161,8 @@ FinEdge-personal-finance-expense-tracker-api/
 │   │   ├── rateLimit.middleware.js
 │   │   ├── validateUser.middleware.js
 │   │   ├── validateTransaction.middleware.js
-│   │   └── validateBudget.middleware.js
+│   │   ├── validateBudget.middleware.js
+│   │   └── validateSummary.middleware.js
 │   ├── models/
 │   │   ├── user.model.js
 │   │   ├── transaction.model.js
@@ -171,6 +172,7 @@ FinEdge-personal-finance-expense-tracker-api/
 │       ├── asyncHandler.js
 │       ├── cache.js
 │       ├── fileStore.js
+│       ├── summaryCache.js
 │       ├── token.js
 │       └── validators.js
 └── tests/
@@ -215,7 +217,7 @@ npm install
 cp .env.example .env
 ```
 
-Then edit `.env` and set a long random `JWT_SECRET`. On macOS/Linux you can generate one with:
+Then edit `.env` and set a long random `JWT_SECRET`. The placeholder in `.env.example` is intentionally too short for production, so the server will refuse to start in production until you replace it. On macOS/Linux you can generate one with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -307,32 +309,33 @@ Watch mode:
 npm run test:watch
 ```
 
-The suite currently contains **37 tests** covering:
+The suite currently contains **44 tests** covering:
 
 - Successful and failed user registration.
-- Validation errors.
+- Validation errors, unknown fields, and oversized bodies.
 - Duplicate email prevention.
-- Login success and failure.
+- Login success, failure, validation, and bcrypt byte limits.
 - Password-hash non-exposure.
 - Malformed JSON.
-- Authentication requirements.
+- Authentication requirements, malformed headers, expired tokens, and missing users.
 - Transaction create, list, get, update, and delete.
 - Missing transaction IDs.
 - Cross-user access rejection.
-- Filtering by user, type, category, date, month, range, and search.
-- Summary totals, category breakdown, and monthly trends.
-- Summary cache hits and invalidation.
+- Filtering by user, type, category, date, month, range, search, and combined filters.
+- Summary totals, category breakdown, monthly trends, and unsupported query rejection.
+- Summary cache hits, cache invalidation, and CORS-exposed cache headers.
 - Budget creation, duplicate prevention, validation, spending tracking, and status changes.
+- Duplicate budget category/month updates.
 - Cross-user budget access rejection.
 - Health, 404, and CORS behavior.
 
 Example successful run:
 
 ```text
-# tests 37
-# pass 37
+# tests 44
+# pass 44
 # fail 0
-# duration_ms 288.45125
+# duration_ms 320.326
 ```
 
 ---
@@ -347,7 +350,7 @@ http://localhost:3000
 
 ### Authentication
 
-Registration and login are public. All other endpoints require a JWT:
+Registration, login, and `GET /health` are public. Transaction, summary, and budget endpoints require a JWT:
 
 ```http
 Authorization: Bearer <your-jwt-token>
@@ -573,7 +576,7 @@ Fields:
 | Field | Required | Rules |
 | --- | --- | --- |
 | `type` | Yes | `income` or `expense`. |
-| `amount` | Yes | Positive finite number that rounds to at least `0.01`; stored with at most 2 decimals. |
+| `amount` | Yes | Positive finite number; after rounding it must be finite and at least `0.01`. Stored with at most 2 decimals. |
 | `category` | Yes | Non-empty string, maximum 50 characters. |
 | `description` | No | String, maximum 500 characters. Defaults to `""`. |
 | `date` | No | Valid `YYYY-MM-DD`. Defaults to today. |
@@ -735,6 +738,8 @@ A repeat delete, or a missing ID, returns `404`.
 
 Returns analytics for the authenticated user's transactions.
 
+The endpoint accepts no query parameters. Unsupported parameters such as `?month=2026-01` are rejected with `400` instead of being silently ignored.
+
 **Response `200`**
 
 ```json
@@ -785,6 +790,7 @@ Notes:
 - `monthlySummary` is ordered from oldest to newest.
 - Results are cached in memory for `SUMMARY_CACHE_TTL_MS` (default 30 seconds).
 - The response header `X-Summary-Cache` is `HIT` or `MISS`.
+- Browser clients can read `X-Summary-Cache` because it is included in the CORS exposed headers.
 - Creating, updating, or deleting a transaction invalidates that user's cached summary.
 
 ---
@@ -808,7 +814,7 @@ Each budget is unique per user, category, and month. Categories are compared cas
 ```
 
 - `category`: required, 1-50 characters.
-- `amount`: required, positive number that rounds to at least `0.01`.
+- `amount`: required, positive number that rounds to a finite value of at least `0.01`.
 - `month`: optional `YYYY-MM`; defaults to the current month.
 
 **Response `201`**
@@ -1055,8 +1061,10 @@ Implemented protections:
 
 - Passwords are hashed with bcrypt and never returned in API responses.
 - Login uses a generic "Invalid email or password" message for unknown emails and wrong passwords.
+- Login performs a bcrypt comparison even for unknown emails to reduce timing-based account enumeration.
 - Duplicate emails are checked case-insensitively.
-- JWTs are signed with a secret from `process.env.JWT_SECRET`.
+- JWTs are signed with a secret from `process.env.JWT_SECRET` and verified with an explicit `HS256` algorithm.
+- JWTs are never accepted from cookies; the API expects the `Authorization` header.
 - User identity always comes from the verified token, not from an untrusted body/query parameter.
 - Cross-user access returns `404` to avoid revealing record existence.
 - Request validation rejects malformed types, impossible dates, unknown fields, and unsupported filters.

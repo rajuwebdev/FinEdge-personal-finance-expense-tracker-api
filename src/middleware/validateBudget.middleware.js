@@ -1,7 +1,7 @@
 const {
+  amountValidationMessage,
   isPlainObject,
   isValidMonthString,
-  roundMoney,
   validationError,
 } = require("../utils/validators");
 
@@ -10,17 +10,10 @@ const CREATE_FIELDS = ["category", "amount", "month"];
 const UPDATE_FIELDS = ["category", "amount", "month"];
 
 const validateAmount = (value, errors) => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    errors.push({
-      field: "amount",
-      message: "Amount must be a positive number",
-    });
-  } else if (roundMoney(value) <= 0) {
-    // Amounts smaller than half a paisa/cent round to zero.
-    errors.push({
-      field: "amount",
-      message: "Amount must be at least 0.01",
-    });
+  const message = amountValidationMessage(value);
+
+  if (message) {
+    errors.push({ field: "amount", message });
   }
 };
 

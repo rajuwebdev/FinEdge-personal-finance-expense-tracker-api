@@ -16,7 +16,8 @@ const errorHandler = (err, req, res, next) => {
     return next(err);
   }
 
-  let statusCode = Number(err.statusCode) || 500;
+  // Custom errors use statusCode; body-parser errors use status/statusCode.
+  let statusCode = Number(err.statusCode || err.status) || 500;
   let message = err.message || "Internal server error";
   let details = err.details;
   let isOperational = err.isOperational === true;

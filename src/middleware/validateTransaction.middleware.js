@@ -1,8 +1,8 @@
 const {
+  amountValidationMessage,
   isPlainObject,
   isValidDateString,
   isValidMonthString,
-  roundMoney,
   validationError,
 } = require("../utils/validators");
 
@@ -11,6 +11,14 @@ const CATEGORY_MAX_LENGTH = 50;
 const DESCRIPTION_MAX_LENGTH = 500;
 const SEARCH_MAX_LENGTH = 100;
 
+const CREATE_FIELDS = [
+  "userId",
+  "type",
+  "amount",
+  "category",
+  "description",
+  "date",
+];
 const UPDATE_FIELDS = ["type", "amount", "category", "description", "date"];
 const QUERY_FIELDS = [
   "userId",
@@ -33,17 +41,10 @@ const validateType = (value, errors) => {
 };
 
 const validateAmount = (value, errors) => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    errors.push({
-      field: "amount",
-      message: "Amount must be a positive number",
-    });
-  } else if (roundMoney(value) <= 0) {
-    // Amounts smaller than half a paisa/cent round to zero.
-    errors.push({
-      field: "amount",
-      message: "Amount must be at least 0.01",
-    });
+  const message = amountValidationMessage(value);
+
+  if (message) {
+    errors.push({ field: "amount", message });
   }
 };
 
@@ -92,6 +93,14 @@ const validateCreateTransaction = (req, res, next) => {
 
   const errors = [];
   const { userId, type, amount, category, description, date } = req.body;
+
+  const unknownFields = Object.keys(req.body).filter(
+    (field) => !CREATE_FIELDS.includes(field),
+  );
+
+  for (const field of unknownFields) {
+    errors.push({ field, message: `Field '${field}' is not allowed` });
+  }
 
   if (userId !== undefined) {
     if (typeof userId !== "string" || !userId.trim()) {

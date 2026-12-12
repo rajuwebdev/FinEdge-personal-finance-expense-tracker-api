@@ -103,6 +103,20 @@ test("GET /summary calculates totals, category breakdown, and monthly trends", a
   });
 });
 
+test("GET /summary rejects unsupported query parameters", async () => {
+  const { token } = await registerAndLogin();
+
+  const response = await api
+    .get("/summary")
+    .query({ startDate: "2026-01-01" })
+    .set(authHeader(token));
+
+  assert.equal(response.status, 400);
+  assert.ok(
+    response.body.errors.some((error) => error.field === "startDate"),
+  );
+});
+
 test("GET /summary returns empty totals for a user with no transactions", async () => {
   const { token } = await registerAndLogin();
 
@@ -117,10 +131,10 @@ test("GET /summary returns empty totals for a user with no transactions", async 
   assert.deepEqual(response.body.data.monthlySummary, []);
 });
 
-test("summary responses are cached and invalidated after a transaction change", async () => {
+test("summary responses are cached and invalidated after transaction changes", async () => {
   const { token } = await registerAndLogin();
 
-  await addTransaction(token, {
+  const income = await addTransaction(token, {
     type: "income",
     amount: 1000,
     category: "Salary",
@@ -135,19 +149,58 @@ test("summary responses are cached and invalidated after a transaction change", 
   assert.equal(secondResponse.headers["x-summary-cache"], "HIT");
   assert.deepEqual(firstResponse.body.data, secondResponse.body.data);
 
-  await addTransaction(token, {
+  const expense = await addTransaction(token, {
     type: "expense",
     amount: 250,
     category: "Food",
     date: "2026-06-02",
   });
 
-  const afterChange = await api.get("/summary").set(authHeader(token));
+  const afterCreate = await api.get("/summary").set(authHeader(token));
 
-  assert.equal(afterChange.headers["x-summary-cache"], "MISS");
-  assert.equal(afterChange.body.data.totalIncome, 1000);
-  assert.equal(afterChange.body.data.totalExpenses, 250);
-  assert.equal(afterChange.body.data.currentBalance, 750);
+  assert.equal(afterCreate.headers["x-summary-cache"], "MISS");
+  assert.equal(afterCreate.body.data.totalIncome, 1000);
+  assert.equal(afterCreate.body.data.totalExpenses, 250);
+  assert.equal(afterCreate.body.data.currentBalance, 750);
+
+  const updated = await api
+    .patch(`/transactions/${expense.body.data.id}`)
+    .set(authHeader(token))
+    .send({ amount: 300 });
+  assert.equal(updated.status, 200);
+
+  const afterUpdate = await api.get("/summary").set(authHeader(token));
+
+  assert.equal(afterUpdate.headers["x-summary-cache"], "MISS");
+  assert.equal(afterUpdate.body.data.totalExpenses, 300);
+  assert.equal(afterUpdate.body.data.currentBalance, 700);
+
+  const deleted = await api
+    .delete(`/transactions/${income.body.data.id}`)
+    .set(authHeader(token));
+  assert.equal(deleted.status, 200);
+
+  const afterDelete = await api.get("/summary").set(authHeader(token));
+
+  assert.equal(afterDelete.headers["x-summary-cache"], "MISS");
+  assert.equal(afterDelete.body.data.totalIncome, 0);
+  assert.equal(afterDelete.body.data.totalExpenses, 300);
+  assert.equal(afterDelete.body.data.currentBalance, -300);
+});
+
+test("summary CORS responses expose the cache header to browsers", async () => {
+  const { token } = await registerAndLogin();
+
+  const response = await api
+    .get("/summary")
+    .set(authHeader(token))
+    .set("Origin", "http://localhost:5173");
+
+  assert.equal(response.status, 200);
+  assert.match(
+    response.headers["access-control-expose-headers"],
+    /X-Summary-Cache/i,
+  );
 });
 
 test("one user's summary does not include another user's transactions", async () => {
