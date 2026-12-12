@@ -1,0 +1,3 @@
+# This folder stores user, transaction, and budget JSON files at runtime.
+# The JSON files are intentionally ignored by Git because they may contain
+# personal data. The API creates them automatically when needed.

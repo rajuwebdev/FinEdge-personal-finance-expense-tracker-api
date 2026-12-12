@@ -1,0 +1,38 @@
+{
+  "name": "finedge-personal-finance-expense-tracker-api",
+  "version": "1.0.0",
+  "description": "A beginner-friendly REST API for personal finance, transactions, summaries, and budgets built with Node.js, Express, and JSON-file persistence.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "test": "node --test tests/*.test.js",
+    "test:watch": "node --test --watch tests/*.test.js"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "rest-api",
+    "personal-finance",
+    "expense-tracker",
+    "json-storage",
+    "learning-project"
+  ],
+  "author": "",
+  "license": "ISC",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "jsonwebtoken": "^9.0.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11",
+    "supertest": "^7.3.2"
+  }
+}
