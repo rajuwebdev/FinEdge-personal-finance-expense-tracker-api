@@ -1,6 +1,6 @@
 # FinEdge Personal Finance Expense Tracker API
 
-A beginner-friendly REST API for tracking personal income, expenses, monthly summaries, and budgets. The project uses **Node.js**, **Express 5**, **CommonJS**, **JWT authentication**, and **JSON-file persistence** so a frontend developer can study a complete backend without first learning a database.
+A beginner-friendly REST API for tracking personal income, expenses, monthly summaries, and budgets. The project uses **Node.js**, **Express 5**, **CommonJS**, **JWT authentication**, and **JSON-file persistence** so a frontend developer can study a complete backend without first learning a database. An optional no-build browser UI is included for manual testing.
 
 > This is a learning project, not a production-ready banking system. Please read [Known limitations](#known-limitations) before deploying it.
 
@@ -15,6 +15,7 @@ A beginner-friendly REST API for tracking personal income, expenses, monthly sum
 - [Getting started](#getting-started)
 - [Environment configuration](#environment-configuration)
 - [Running the application](#running-the-application)
+- [Browser test UI](#browser-test-ui)
 - [Running tests](#running-tests)
 - [API conventions](#api-conventions)
 - [API endpoints](#api-endpoints)
@@ -46,6 +47,7 @@ FinEdge lets a user:
 5. View a financial summary with totals, category spending, and monthly trends.
 6. Create monthly category budgets and track spending against them.
 7. Receive rule-based saving tips and suggested monthly budgets based on recent spending.
+8. Exercise the API through a small browser UI served at the same address.
 
 Every transaction, summary, budget, and insight response is scoped to the authenticated user. A user cannot read, update, or delete another user's records.
 
@@ -89,6 +91,9 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
   - Saving tips based on recent income, expenses, and budget usage.
   - Suggested monthly budgets for top spending categories without a budget.
   - No external AI service receives financial data.
+- Optional no-build browser test UI served at `/`:
+  - Register/login, add and delete transactions, summary cards, budgets, and insights.
+  - Plain HTML, CSS, and JavaScript with no extra dependencies.
 - In-memory TTL cache for `/summary`, with invalidation after transaction changes.
 - Consistent success and error response objects.
 - Custom error class and global error-handling middleware.
@@ -118,6 +123,7 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
 | Environment variables | `dotenv` |
 | Tests | `node:test`, `node:assert`, `supertest` |
 | Development reload | `nodemon` |
+| Browser test UI | Plain HTML, CSS, and JavaScript (no build step) |
 
 No TypeScript, no database, and no frontend build tooling are required.
 
@@ -139,6 +145,10 @@ FinEdge-personal-finance-expense-tracker-api/
 │   ├── users.json               # Runtime data (ignored by Git, auto-created)
 │   ├── transactions.json        # Runtime data (ignored by Git, auto-created)
 │   └── budgets.json             # Runtime data (ignored by Git, auto-created)
+├── public/
+│   ├── index.html               # Browser test UI markup
+│   ├── styles.css               # UI styles
+│   └── app.js                   # UI logic and API calls
 ├── src/
 │   ├── app.js                   # Express app and middleware wiring
 │   ├── config/
@@ -306,6 +316,27 @@ Stop the server with `Ctrl+C`.
 
 ---
 
+## Browser test UI
+
+The repository includes a small browser UI in `public/`. Express serves it from the same process, so there is no separate frontend install, dev server, or build step.
+
+1. Start the API with `npm start`.
+2. Open `http://localhost:3000`.
+3. Register a new account, or log in with an existing one.
+
+The UI supports:
+
+- Registration, login, and logout.
+- Adding income and expense transactions.
+- Deleting transactions.
+- Summary cards and a spending-by-category breakdown.
+- Creating monthly budgets and viewing progress/status.
+- Viewing saving tips and suggested budgets from `/insights`.
+
+The demo stores the JWT in browser `localStorage` for simplicity. That is acceptable for local testing, but a production frontend should use an HttpOnly cookie session or a backend-for-frontend pattern instead. API calls are made with relative URLs, so the UI works only when it is served by this Express app.
+
+---
+
 ## Running tests
 
 The test suite uses Node's built-in test runner and `supertest`. Tests use a temporary data directory, so they never modify your real `data/*.json` files.
@@ -320,7 +351,7 @@ Watch mode:
 npm run test:watch
 ```
 
-The suite currently contains **51 tests** covering:
+The suite currently contains **53 tests** covering:
 
 - Successful and failed user registration.
 - Validation errors, unknown fields, and oversized bodies.
@@ -339,15 +370,16 @@ The suite currently contains **51 tests** covering:
 - Duplicate budget category/month updates.
 - Cross-user budget access rejection.
 - Insights authentication, month validation, no-data behavior, totals, saving tips, suggested budgets, overspending warnings, and user isolation.
+- Browser UI HTML and static asset serving.
 - Health, 404, and CORS behavior.
 
 Example successful run:
 
 ```text
-# tests 51
-# pass 51
+# tests 53
+# pass 53
 # fail 0
-# duration_ms 369.009
+# duration_ms 387.382
 ```
 
 ---
@@ -1207,6 +1239,7 @@ Implemented protections:
 - Unknown routes and errors use a consistent safe response shape.
 - Request logs do not include request bodies, so passwords are not logged.
 - `.env`, `node_modules`, and runtime data JSON files are ignored by Git.
+- The demo UI stores its token in `localStorage`; replace this with an HttpOnly cookie session for production.
 
 Production checklist:
 
@@ -1226,8 +1259,8 @@ This project does **not** implement refresh tokens, token revocation, password r
 
 ## Known limitations
 
-- No frontend is included.
-- No user profile, logout, password change, or account deletion endpoint.
+- The browser UI is a local testing tool, not a production frontend. It stores the JWT in `localStorage` and does not implement CSRF protection or HttpOnly sessions.
+- No user profile, logout, password change, or account deletion endpoint. (The UI's logout only clears its local token.)
 - Only registration and login exist under `/users`.
 - Summary reflects all transactions for the user; it does not accept date-range filters yet.
 - Insights use a fixed three-month window and deterministic rules, not machine learning or forecasting. Suggested budgets are general heuristics, not financial advice.
@@ -1264,6 +1297,7 @@ This project does **not** implement refresh tokens, token revocation, password r
 15. Add machine-learning spending forecasts and richer personalized recommendations.
 16. Add recurring transactions and notifications.
 17. Add integer-based money storage for exact arithmetic.
+18. Build a production frontend with secure cookie sessions and a component framework.
 
 ---
 

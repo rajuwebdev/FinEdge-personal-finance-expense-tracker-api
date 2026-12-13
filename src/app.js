@@ -1,3 +1,4 @@
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 
@@ -40,6 +41,10 @@ app.use(express.json({ limit: env.bodyLimit }));
 
 // Basic request-rate protection.
 app.use(apiLimiter);
+
+// Serve the optional browser test UI. It is plain HTML/CSS/JS, so there is no
+// build step and API requests stay same-origin.
+app.use(express.static(path.join(__dirname, "..", "public")));
 
 // Routes
 app.use("/health", healthRoutes);

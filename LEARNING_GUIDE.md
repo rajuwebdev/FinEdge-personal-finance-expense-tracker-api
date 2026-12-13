@@ -10,13 +10,14 @@ The goal is not just to make the tests pass. The goal is to be able to explain:
 - How authentication proves who a user is.
 - How data is written safely to JSON files.
 - How the summary and budget calculations work.
+- How the optional browser UI calls the API.
 - How to test a backend API.
 
 ---
 
 ## 1. The big picture
 
-This project is an HTTP JSON API. It does not render HTML pages. A frontend (React, Vue, etc.) sends HTTP requests and receives JSON responses.
+This project is primarily an HTTP JSON API. It also serves a small static browser test UI from `public/`. A separate frontend (React, Vue, etc.) can still consume the JSON API.
 
 The layers are:
 
@@ -225,6 +226,30 @@ The public documentation: features, setup, API examples, limitations, security n
 #### `LEARNING_GUIDE.md`
 
 This study guide.
+
+### `public/`
+
+A small, optional browser UI for manual testing. It is plain HTML/CSS/JavaScript, so it needs no build step and no extra dependency. Express serves it at `/`.
+
+#### `public/index.html`
+
+The login/register screen and the signed-in dashboard. The dashboard contains summary cards, a transaction form/list, budget controls, and an insights panel.
+
+#### `public/styles.css`
+
+Responsive layout, cards, forms, status badges, progress bars, and toast notifications. It uses plain CSS variables instead of a framework.
+
+#### `public/app.js`
+
+The browser-side application:
+
+- Calls the API with relative `fetch` URLs.
+- Reads the JWT from the login response and stores it in `localStorage`.
+- Attaches `Authorization: Bearer <token>` to authenticated requests.
+- Renders user data with `textContent`, not HTML injection.
+- Handles session expiry by clearing the token and returning to the login screen.
+
+This demo storage choice is convenient for local testing but is not a production authentication design. A real app should prefer an HttpOnly cookie session.
 
 ### `data/`
 
@@ -640,9 +665,10 @@ The application composition root:
 4. Registers CORS.
 5. Parses JSON with a size limit.
 6. Registers the rate limiter.
-7. Registers route modules.
-8. Registers 404 handling.
-9. Registers the global error handler.
+7. Serves static files from `public/` (the optional browser UI).
+8. Registers route modules.
+9. Registers 404 handling.
+10. Registers the global error handler.
 
 Why this order?
 
@@ -650,6 +676,7 @@ Why this order?
 - CORS should run before route responses.
 - Body parsing must happen before validation/controllers.
 - Rate limiting should protect routes.
+- Static assets are served before API routes; unmatched paths fall through.
 - Auth/validation are route-specific.
 - 404 must come after all valid routes.
 - Error handling must be last.
@@ -691,7 +718,7 @@ Covers auth, month validation, the default month, no-data behavior, totals, savi
 
 #### `tests/health.test.js`
 
-Covers health, 404 responses, CORS headers, and preflight.
+Covers health, the browser UI and its static assets, 404 responses, CORS headers, and preflight.
 
 ---
 
@@ -705,12 +732,13 @@ Global order in `src/app.js`:
 | 2 | `cors` | Adds browser access headers and answers preflight requests. |
 | 3 | `express.json` | Turns the raw JSON body into `req.body`. |
 | 4 | `apiLimiter` | Rejects floods early. |
-| 5 | Routers | Match URL + method. |
-| 6 | `authenticate` | Route-level: proves who the user is. |
-| 7 | Validation middleware | Route-level: rejects bad input before business logic. |
-| 8 | Controller | Sends the response. |
-| 9 | `notFound` | Only runs if no route matched. |
-| 10 | `errorHandler` | Catches every forwarded error. |
+| 5 | `express.static` | Serves the browser UI; unmatched files fall through. |
+| 6 | Routers | Match URL + method. |
+| 7 | `authenticate` | Route-level: proves who the user is. |
+| 8 | Validation middleware | Route-level: rejects bad input before business logic. |
+| 9 | Controller | Sends the response. |
+| 10 | `notFound` | Only runs if no route matched. |
+| 11 | `errorHandler` | Catches every forwarded error. |
 
 If the error handler were registered before the routes, errors from later routes would go to Express's default HTML error page instead of our JSON handler.
 
@@ -858,6 +886,23 @@ Important relationships:
 - Budget spending is calculated, not stored. If a transaction is added later, the next budget request recalculates it.
 - Summary spending is calculated, not stored. The cache is only a performance optimization.
 - There are no enforced foreign keys in JSON. A transaction's `userId` should match a user, but the file store does not enforce that. Auth prevents new orphan records, but old/manual data can be inconsistent.
+
+### Browser test UI
+
+`public/app.js` is a separate client of the same JSON API:
+
+```text
+Browser form
+    -> public/app.js fetch("/transactions")
+    -> Authorization: Bearer <JWT>
+    -> Express route -> middleware -> controller -> service -> data/*.json
+    -> JSON response
+    -> public/app.js updates the DOM
+```
+
+The UI never imports server code. It only knows the public HTTP contract. That is the same relationship a React or mobile client would have.
+
+The JWT is stored in `localStorage` for demo convenience. This means JavaScript on the page can read it. A production design would use an HttpOnly cookie or a backend-for-frontend session instead.
 
 ---
 
@@ -1080,6 +1125,14 @@ Review the order in `src/app.js` and explain why each line is where it is.
 51. `LEARNING_GUIDE.md`
 
 Run `npm test`, then pick one test and trace it through every layer.
+
+### Session 11 — Browser test UI
+
+52. `public/index.html`
+53. `public/styles.css`
+54. `public/app.js`
+
+Run `npm start`, open `http://localhost:3000`, and use the UI as a real client. Then compare a form submission with the equivalent `curl` request in the README.
 
 ---
 

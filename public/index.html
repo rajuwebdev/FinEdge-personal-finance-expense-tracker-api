@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="A small browser test UI for the FinEdge personal finance API."
+    />
+    <title>FinEdge · Personal Finance</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+    <section id="auth-view" class="auth-shell">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <span class="brand-mark">F</span>
+          <div>
+            <p class="brand">FinEdge</p>
+            <p class="muted small">Personal finance, in one place</p>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Account access">
+          <button
+            id="login-tab"
+            class="tab is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="login-form"
+            data-auth-tab="login"
+          >
+            Log in
+          </button>
+          <button
+            id="register-tab"
+            class="tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="register-form"
+            data-auth-tab="register"
+          >
+            Register
+          </button>
+        </div>
+
+        <form id="login-form" class="auth-form" role="tabpanel" aria-labelledby="login-tab">
+          <div class="field">
+            <label for="login-email">Email</label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Your password"
+              required
+            />
+          </div>
+          <button class="button button-primary button-wide" type="submit">
+            Log in
+          </button>
+        </form>
+
+        <form
+          id="register-form"
+          class="auth-form is-hidden"
+          role="tabpanel"
+          aria-labelledby="register-tab"
+        >
+          <div class="field">
+            <label for="register-name">Name</label>
+            <input
+              id="register-name"
+              name="name"
+              type="text"
+              autocomplete="name"
+              minlength="2"
+              maxlength="100"
+              placeholder="Asha Rao"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="register-email">Email</label>
+            <input
+              id="register-email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="register-password">Password</label>
+            <input
+              id="register-password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              minlength="8"
+              placeholder="At least 8 characters"
+              required
+            />
+          </div>
+          <button class="button button-primary button-wide" type="submit">
+            Create account
+          </button>
+        </form>
+
+        <p class="auth-hint">
+          This is a local demo UI. It talks to the API on the same server, so
+          open it through <code>npm start</code> rather than as a local file.
+        </p>
+      </div>
+    </section>
+
+    <div id="app-view" class="app-shell is-hidden">
+      <header class="topbar">
+        <div class="auth-brand">
+          <span class="brand-mark">F</span>
+          <div>
+            <p class="brand">FinEdge</p>
+            <p id="welcome-text" class="muted small">Signed in</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="refresh-button" class="button button-secondary" type="button">
+            Refresh
+          </button>
+          <button id="logout-button" class="button button-ghost" type="button">
+            Log out
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="summary-grid" aria-label="Financial summary">
+          <article class="metric-card">
+            <p class="metric-label">Income</p>
+            <p id="metric-income" class="metric-value income">0.00</p>
+            <p class="metric-hint">All-time total</p>
+          </article>
+          <article class="metric-card">
+            <p class="metric-label">Expenses</p>
+            <p id="metric-expenses" class="metric-value expense">0.00</p>
+            <p class="metric-hint">All-time total</p>
+          </article>
+          <article class="metric-card">
+            <p class="metric-label">Balance</p>
+            <p id="metric-balance" class="metric-value">0.00</p>
+            <p id="metric-count" class="metric-hint">0 transactions</p>
+          </article>
+        </section>
+
+        <section class="panel breakdown-panel" aria-labelledby="breakdown-title">
+          <div class="panel-heading">
+            <h2 id="breakdown-title">Spending by category</h2>
+            <span class="muted small">All time</span>
+          </div>
+          <div id="category-breakdown" class="breakdown-grid"></div>
+        </section>
+
+        <div class="content-grid">
+          <section class="panel" aria-labelledby="transactions-title">
+            <div class="panel-heading">
+              <h2 id="transactions-title">Transactions</h2>
+              <span id="transaction-count" class="pill">0 records</span>
+            </div>
+
+            <form id="transaction-form" class="form-grid">
+              <div class="field field-compact">
+                <label for="transaction-type">Type</label>
+                <select id="transaction-type" name="type">
+                  <option value="expense" selected>Expense</option>
+                  <option value="income">Income</option>
+                </select>
+              </div>
+              <div class="field field-compact">
+                <label for="transaction-amount">Amount</label>
+                <input
+                  id="transaction-amount"
+                  name="amount"
+                  type="number"
+                  inputmode="decimal"
+                  min="0.01"
+                  step="0.01"
+                  placeholder="0.00"
+                  required
+                />
+              </div>
+              <div class="field field-compact">
+                <label for="transaction-category">Category</label>
+                <input
+                  id="transaction-category"
+                  name="category"
+                  type="text"
+                  maxlength="50"
+                  list="category-options"
+                  placeholder="Food"
+                  required
+                />
+              </div>
+              <div class="field field-compact">
+                <label for="transaction-date">Date</label>
+                <input id="transaction-date" name="date" type="date" required />
+              </div>
+              <div class="field field-compact span-2">
+                <label for="transaction-description">Description (optional)</label>
+                <input
+                  id="transaction-description"
+                  name="description"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Groceries"
+                />
+              </div>
+              <div class="form-actions span-2">
+                <button class="button button-primary" type="submit">
+                  Add transaction
+                </button>
+              </div>
+            </form>
+
+            <div id="transactions-list" class="transactions-list" aria-live="polite"></div>
+          </section>
+
+          <aside class="side-column">
+            <section class="panel" aria-labelledby="budgets-title">
+              <div class="panel-heading">
+                <h2 id="budgets-title">Budgets</h2>
+                <span id="budget-totals" class="muted small">No budgets yet</span>
+              </div>
+
+              <form id="budget-form" class="form-grid">
+                <div class="field field-compact span-2">
+                  <label for="budget-category">Category</label>
+                  <input
+                    id="budget-category"
+                    name="category"
+                    type="text"
+                    maxlength="50"
+                    list="category-options"
+                    placeholder="Food"
+                    required
+                  />
+                </div>
+                <div class="field field-compact">
+                  <label for="budget-amount">Monthly limit</label>
+                  <input
+                    id="budget-amount"
+                    name="amount"
+                    type="number"
+                    inputmode="decimal"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+                <div class="field field-compact">
+                  <label for="budget-month">Month</label>
+                  <input id="budget-month" name="month" type="month" required />
+                </div>
+                <div class="form-actions span-2">
+                  <button class="button button-secondary" type="submit">
+                    Set budget
+                  </button>
+                </div>
+              </form>
+
+              <div id="budgets-list" class="budgets-list" aria-live="polite"></div>
+            </section>
+
+            <section class="panel" aria-labelledby="insights-title">
+              <div class="panel-heading">
+                <h2 id="insights-title">Insights</h2>
+                <span class="muted small">Rule-based</span>
+              </div>
+              <div id="insights-content" class="insights-content" aria-live="polite"></div>
+            </section>
+          </aside>
+        </div>
+      </main>
+
+      <datalist id="category-options">
+        <option value="Food"></option>
+        <option value="Rent"></option>
+        <option value="Transport"></option>
+        <option value="Shopping"></option>
+        <option value="Bills"></option>
+        <option value="Entertainment"></option>
+        <option value="Health"></option>
+        <option value="Salary"></option>
+      </datalist>
+    </div>
+  </body>
+</html>
