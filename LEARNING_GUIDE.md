@@ -468,6 +468,33 @@ Budget status:
 - `80%-100%` → `warning`
 - `> 100%` → `over_budget`
 
+#### `src/services/insights.service.js`
+
+Rule-based automation that produces saving tips and suggested monthly budgets. It does not call an external AI service.
+
+`getInsights(userId, { month })`:
+
+1. Defaults the reference month to the current month.
+2. Builds a three-month window ending at that month.
+3. Reads the user's transactions and keeps only the window.
+4. Reuses `buildSummary` for totals and category breakdown.
+5. Counts `activeMonths` (months with at least one transaction) and uses that divisor for monthly averages.
+6. Reads the reference month's budgets to detect warning/over-budget categories and avoid duplicate suggestions.
+7. Generates tips and up to three suggested budgets.
+
+Tip types:
+
+- `no-data` — no transactions in the window.
+- `overspending` — expenses exceed income.
+- `low-savings` — savings rate below 20%.
+- `positive-savings` — savings rate at least 20%.
+- `top-category` — largest expense category.
+- `budget-warning:<category>` — 80%-100% of a budget used.
+- `budget-over:<category>` — budget exceeded.
+- `no-budgets` — no budgets for the reference month.
+
+Suggested budgets use the category's monthly average and propose a 10% reduction. This is deterministic and easy to test.
+
 ### `src/routes/`
 
 Routes map HTTP methods and paths to controller functions. They also attach route-specific middleware.
@@ -504,6 +531,10 @@ Requires auth, then:
 - `GET /budgets` → month validation + list.
 - `POST /budgets` → create validation + create.
 - `PATCH /budgets/:id` → update validation + update.
+
+#### `src/routes/insights.routes.js`
+
+Requires auth, validates the optional `month` query parameter, then `GET /insights`.
 
 ### `src/middleware/`
 
@@ -544,6 +575,10 @@ Validates budget creation, updates, and the optional month filter. Unknown field
 #### `src/middleware/validateSummary.middleware.js`
 
 The summary endpoint has no supported query parameters. This middleware rejects any that are supplied instead of silently ignoring them and returning all-time totals.
+
+#### `src/middleware/validateInsights.middleware.js`
+
+Allows only the optional `month` query parameter, validates `YYYY-MM`, and rejects unknown parameters with a `400`.
 
 #### `src/middleware/notFound.middleware.js`
 
@@ -590,6 +625,10 @@ Calls the summary service and sets `X-Summary-Cache: HIT|MISS`.
 #### `src/controllers/budget.controller.js`
 
 Creates, lists, and updates budgets. The list response includes totals and each budget's spending data.
+
+#### `src/controllers/insights.controller.js`
+
+Passes the optional `month` query parameter to the insights service and returns the generated tips and suggested budgets.
 
 ### `src/app.js`
 
@@ -645,6 +684,10 @@ Covers summary math, category grouping, monthly trends, empty summaries, caching
 #### `tests/budgets.test.js`
 
 Covers auth, creation, duplicate prevention, validation, spending calculations, update/status transitions, duplicate update prevention, and user isolation.
+
+#### `tests/insights.test.js`
+
+Covers auth, month validation, the default month, no-data behavior, totals, saving tips, suggested budgets, overspending warnings, and user isolation.
 
 #### `tests/health.test.js`
 
@@ -800,6 +843,11 @@ GET /summary
 POST/GET/PATCH /budgets
     -> reads/writes budgets.json
     -> reads transactions.json to calculate spending
+
+GET /insights
+    -> reads transactions.json for the 3-month window
+    -> reads budgets.json for the reference month
+    -> calculates totals, tips, and suggested budgets
 ```
 
 Important relationships:
@@ -1001,25 +1049,35 @@ Call `/summary` twice and compare `X-Summary-Cache`. Add a transaction and call 
 
 Create a budget, add expenses, and watch `spent`, `remaining`, `percentUsed`, and `status`.
 
-### Session 8 — Global behavior
+### Session 8 — Insights
 
-35. `src/middleware/logger.middleware.js`
-36. `src/middleware/rateLimit.middleware.js`
-37. `src/middleware/notFound.middleware.js`
-38. `src/middleware/error.middleware.js`
+35. `src/services/insights.service.js`
+36. `src/middleware/validateInsights.middleware.js`
+37. `src/controllers/insights.controller.js`
+38. `src/routes/insights.routes.js`
+
+Create transactions across three months, add a budget, and explain each tip and suggested budget. Then call the endpoint as a second user and confirm the response contains no shared data.
+
+### Session 9 — Global behavior
+
+39. `src/middleware/logger.middleware.js`
+40. `src/middleware/rateLimit.middleware.js`
+41. `src/middleware/notFound.middleware.js`
+42. `src/middleware/error.middleware.js`
 
 Review the order in `src/app.js` and explain why each line is where it is.
 
-### Session 9 — Tests and documentation
+### Session 10 — Tests and documentation
 
-39. `tests/helpers/app.js`
-40. `tests/users.test.js`
-41. `tests/transactions.test.js`
-42. `tests/summary.test.js`
-43. `tests/budgets.test.js`
-44. `tests/health.test.js`
-45. `README.md`
-46. `LEARNING_GUIDE.md`
+43. `tests/helpers/app.js`
+44. `tests/users.test.js`
+45. `tests/transactions.test.js`
+46. `tests/summary.test.js`
+47. `tests/budgets.test.js`
+48. `tests/insights.test.js`
+49. `tests/health.test.js`
+50. `README.md`
+51. `LEARNING_GUIDE.md`
 
 Run `npm test`, then pick one test and trace it through every layer.
 

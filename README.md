@@ -23,6 +23,7 @@ A beginner-friendly REST API for tracking personal income, expenses, monthly sum
   - [Transactions](#transactions)
   - [Summary](#summary)
   - [Budgets](#budgets)
+  - [Insights](#insights)
 - [End-to-end example](#end-to-end-example)
 - [Data persistence and limitations](#data-persistence-and-limitations)
 - [Security notes](#security-notes)
@@ -44,8 +45,9 @@ FinEdge lets a user:
 4. Filter transactions by type, category, date, month, search text, and date range.
 5. View a financial summary with totals, category spending, and monthly trends.
 6. Create monthly category budgets and track spending against them.
+7. Receive rule-based saving tips and suggested monthly budgets based on recent spending.
 
-Every transaction, summary, and budget is scoped to the authenticated user. A user cannot read, update, or delete another user's records.
+Every transaction, summary, budget, and insight response is scoped to the authenticated user. A user cannot read, update, or delete another user's records.
 
 The project follows an MVC-style structure with an additional service layer:
 
@@ -69,7 +71,7 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
 - User registration with input validation and bcrypt password hashing.
 - Case-insensitive duplicate email prevention.
 - Login with bcrypt password comparison and JWT issuance.
-- JWT-protected transaction, summary, and budget endpoints.
+- JWT-protected transaction, summary, budget, and insights endpoints.
 - Full transaction CRUD:
   - Create, list, view, update, and delete.
   - Validation for type, amount, category, description, and date.
@@ -83,6 +85,10 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
   - Create and list budgets.
   - Update budgets.
   - Live spending, remaining amount, percentage used, and status.
+- Rule-based insights:
+  - Saving tips based on recent income, expenses, and budget usage.
+  - Suggested monthly budgets for top spending categories without a budget.
+  - No external AI service receives financial data.
 - In-memory TTL cache for `/summary`, with invalidation after transaction changes.
 - Consistent success and error response objects.
 - Custom error class and global error-handling middleware.
@@ -141,17 +147,20 @@ FinEdge-personal-finance-expense-tracker-api/
 │   │   ├── user.controller.js
 │   │   ├── transaction.controller.js
 │   │   ├── summary.controller.js
+│   │   ├── insights.controller.js
 │   │   └── budget.controller.js
 │   ├── services/
 │   │   ├── user.service.js
 │   │   ├── transaction.service.js
 │   │   ├── summary.service.js
+│   │   ├── insights.service.js
 │   │   └── budget.service.js
 │   ├── routes/
 │   │   ├── health.routes.js
 │   │   ├── user.routes.js
 │   │   ├── transaction.routes.js
 │   │   ├── summary.routes.js
+│   │   ├── insights.routes.js
 │   │   └── budget.routes.js
 │   ├── middleware/
 │   │   ├── auth.middleware.js
@@ -162,7 +171,8 @@ FinEdge-personal-finance-expense-tracker-api/
 │   │   ├── validateUser.middleware.js
 │   │   ├── validateTransaction.middleware.js
 │   │   ├── validateBudget.middleware.js
-│   │   └── validateSummary.middleware.js
+│   │   ├── validateSummary.middleware.js
+│   │   └── validateInsights.middleware.js
 │   ├── models/
 │   │   ├── user.model.js
 │   │   ├── transaction.model.js
@@ -182,6 +192,7 @@ FinEdge-personal-finance-expense-tracker-api/
     ├── transactions.test.js
     ├── summary.test.js
     ├── budgets.test.js
+    ├── insights.test.js
     └── health.test.js
 ```
 
@@ -309,7 +320,7 @@ Watch mode:
 npm run test:watch
 ```
 
-The suite currently contains **44 tests** covering:
+The suite currently contains **51 tests** covering:
 
 - Successful and failed user registration.
 - Validation errors, unknown fields, and oversized bodies.
@@ -327,15 +338,16 @@ The suite currently contains **44 tests** covering:
 - Budget creation, duplicate prevention, validation, spending tracking, and status changes.
 - Duplicate budget category/month updates.
 - Cross-user budget access rejection.
+- Insights authentication, month validation, no-data behavior, totals, saving tips, suggested budgets, overspending warnings, and user isolation.
 - Health, 404, and CORS behavior.
 
 Example successful run:
 
 ```text
-# tests 44
-# pass 44
+# tests 51
+# pass 51
 # fail 0
-# duration_ms 320.326
+# duration_ms 369.009
 ```
 
 ---
@@ -916,6 +928,126 @@ Update `category`, `amount`, and/or `month`.
 
 ---
 
+### Insights
+
+All insights require authentication. The endpoint is deterministic rule-based automation; it does not call an external AI service.
+
+#### `GET /insights`
+
+Returns saving tips and suggested monthly budgets based on the authenticated user's transactions for the reference month and the two preceding months.
+
+**Query parameters**
+
+| Parameter | Required | Rules |
+| --- | --- | --- |
+| `month` | No | Reference month in `YYYY-MM` format. Defaults to the current month. |
+
+Unknown query parameters and invalid months return `400`.
+
+**Example request**
+
+```http
+GET /insights?month=2026-03
+Authorization: Bearer <token>
+```
+
+**Response `200`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "referenceMonth": "2026-03",
+    "analysisWindow": {
+      "from": "2026-01",
+      "to": "2026-03",
+      "months": 3,
+      "activeMonths": 3
+    },
+    "totals": {
+      "income": 9000,
+      "expenses": 6300,
+      "savings": 2700,
+      "savingsRate": 30
+    },
+    "topCategories": [
+      {
+        "category": "Food",
+        "total": 3000,
+        "monthlyAverage": 1000,
+        "percentage": 47.62,
+        "hasBudgetForReferenceMonth": true
+      },
+      {
+        "category": "Rent",
+        "total": 3000,
+        "monthlyAverage": 1000,
+        "percentage": 47.62,
+        "hasBudgetForReferenceMonth": true
+      },
+      {
+        "category": "Transport",
+        "total": 300,
+        "monthlyAverage": 100,
+        "percentage": 4.76,
+        "hasBudgetForReferenceMonth": false
+      }
+    ],
+    "tips": [
+      {
+        "id": "positive-savings",
+        "severity": "success",
+        "title": "Savings rate on target",
+        "message": "You saved 30% of income over the last 3 active month(s). Keep it up."
+      },
+      {
+        "id": "top-category",
+        "severity": "info",
+        "title": "Food is your largest expense category",
+        "message": "Food accounts for 47.62% of spending (3000) and averages 1000 per month."
+      },
+      {
+        "id": "budget-warning:food",
+        "severity": "warning",
+        "title": "Food budget nearly used",
+        "message": "You have used 88.89% of your Food budget for 2026-03. 100 remains."
+      },
+      {
+        "id": "budget-over:rent",
+        "severity": "warning",
+        "title": "Rent budget exceeded",
+        "message": "You exceeded your Rent budget for 2026-03 by 100. You spent 1000 of 900 (111.11%)."
+      }
+    ],
+    "suggestedBudgets": [
+      {
+        "category": "Transport",
+        "monthlyAverage": 100,
+        "suggestedMonthlyBudget": 90,
+        "potentialMonthlySavings": 10,
+        "basedOnMonths": 3,
+        "reason": "Average Transport spending was 100 per active month. A 10% reduction would save about 10 per month."
+      }
+    ],
+    "generatedAt": "2026-12-13T09:00:00.000Z"
+  }
+}
+```
+
+How the analysis works:
+
+- The three-month window ends at `month` and includes that month plus the two preceding months.
+- `activeMonths` counts months in the window with at least one transaction. Averages use this number, so a new user is not diluted by empty months.
+- `savingsRate = (income - expenses) / income * 100`. It is `null` when there is no income.
+- Tips cover overspending, low or healthy savings rates, the largest expense category, budgets that are 80%-100% used, budgets over 100%, and users with no budgets.
+- Suggested budgets are generated for up to three top expense categories that do not already have a budget for the reference month.
+- The suggested amount is 10% below the category's monthly average, with a minimum of `0.01`.
+- If the window has no transactions, the response contains only a `no-data` tip.
+
+Insights are calculated from the user's own transactions and budgets on every request and are not cached.
+
+---
+
 ## End-to-end example
 
 These commands assume the server is running on port `3000`. Replace values as needed.
@@ -1068,6 +1200,7 @@ Implemented protections:
 - User identity always comes from the verified token, not from an untrusted body/query parameter.
 - Cross-user access returns `404` to avoid revealing record existence.
 - Request validation rejects malformed types, impossible dates, unknown fields, and unsupported filters.
+- Insights are calculated locally from the user's own records; no financial data is sent to an external AI service.
 - JSON body size is limited.
 - CORS is configurable.
 - Basic global IP rate limiting is enabled.
@@ -1097,6 +1230,9 @@ This project does **not** implement refresh tokens, token revocation, password r
 - No user profile, logout, password change, or account deletion endpoint.
 - Only registration and login exist under `/users`.
 - Summary reflects all transactions for the user; it does not accept date-range filters yet.
+- Insights use a fixed three-month window and deterministic rules, not machine learning or forecasting. Suggested budgets are general heuristics, not financial advice.
+- Expenses are categorized manually; keyword-based auto-categorization is not implemented.
+- There are no real-time transaction updates (no SSE or WebSocket); clients must re-fetch.
 - Transaction list is not paginated.
 - Budgets cannot be deleted yet (create, list, and update are supported).
 - There is no `GET /budgets/:id` endpoint.
@@ -1123,8 +1259,11 @@ This project does **not** implement refresh tokens, token revocation, password r
 10. Add Docker and deployment configuration.
 11. Add integration tests against the real server.
 12. Add frontend friendly categories (enums or user-defined category records).
-13. Add recurring transactions and notifications.
-14. Add integer-based money storage for exact arithmetic.
+13. Add keyword-based auto-categorization for expenses.
+14. Add real-time transaction notifications using SSE or WebSocket.
+15. Add machine-learning spending forecasts and richer personalized recommendations.
+16. Add recurring transactions and notifications.
+17. Add integer-based money storage for exact arithmetic.
 
 ---
 
