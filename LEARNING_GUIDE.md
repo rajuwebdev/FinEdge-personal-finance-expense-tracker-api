@@ -10,13 +10,14 @@ The goal is not just to make the tests pass. The goal is to be able to explain:
 - How authentication proves who a user is.
 - How data is written safely to JSON files.
 - How the summary and budget calculations work.
+- How the optional browser UI calls the API.
 - How to test a backend API.
 
 ---
 
 ## 1. The big picture
 
-This project is an HTTP JSON API. It does not render HTML pages. A frontend (React, Vue, etc.) sends HTTP requests and receives JSON responses.
+This project is primarily an HTTP JSON API. It also serves a small static browser test UI from `public/`. A separate frontend (React, Vue, etc.) can still consume the JSON API.
 
 The layers are:
 
@@ -226,6 +227,30 @@ The public documentation: features, setup, API examples, limitations, security n
 
 This study guide.
 
+### `public/`
+
+A small, optional browser UI for manual testing. It is plain HTML/CSS/JavaScript, so it needs no build step and no extra dependency. Express serves it at `/`.
+
+#### `public/index.html`
+
+The login/register screen and the signed-in dashboard. The dashboard contains summary cards, a transaction form/list, budget controls, and an insights panel.
+
+#### `public/styles.css`
+
+Responsive layout, cards, forms, status badges, progress bars, and toast notifications. It uses plain CSS variables instead of a framework.
+
+#### `public/app.js`
+
+The browser-side application:
+
+- Calls the API with relative `fetch` URLs.
+- Reads the JWT from the login response and stores it in `localStorage`.
+- Attaches `Authorization: Bearer <token>` to authenticated requests.
+- Renders user data with `textContent`, not HTML injection.
+- Handles session expiry by clearing the token and returning to the login screen.
+
+This demo storage choice is convenient for local testing but is not a production authentication design. A real app should prefer an HttpOnly cookie session.
+
 ### `data/`
 
 #### `data/.gitkeep`
@@ -320,6 +345,7 @@ Pure validation and formatting helpers:
 - `currentDateString`
 - `currentMonthString`
 - `roundMoney`
+- `amountValidationMessage` (shared transaction/budget amount rules, including overflow protection)
 - `validationError`
 
 "Pure" means they do not read files or send responses, which makes them easy to test.
@@ -360,10 +386,13 @@ A tiny in-memory TTL cache built on `Map`.
 
 - `set(key, value, ttlMs)` stores a value and an expiry timestamp.
 - `get(key)` returns the value or `undefined`; expired entries are removed lazily.
-- `deleteByPrefix(prefix)` removes all keys starting with a prefix.
-- `clear()` empties everything.
+- `deleteByPrefix(prefix)` removes all keys starting with a prefix (used to invalidate one user's summary).
 
 It is per process. Restarting the server clears it. It is not shared across multiple server processes. Redis would be the production equivalent.
+
+#### `src/utils/summaryCache.js`
+
+Defines the per-user summary cache key and the invalidation helper. Both the summary service (reads) and transaction service (writes) use this file, so the key format cannot drift.
 
 #### `src/utils/token.js`
 
@@ -464,6 +493,33 @@ Budget status:
 - `80%-100%` → `warning`
 - `> 100%` → `over_budget`
 
+#### `src/services/insights.service.js`
+
+Rule-based automation that produces saving tips and suggested monthly budgets. It does not call an external AI service.
+
+`getInsights(userId, { month })`:
+
+1. Defaults the reference month to the current month.
+2. Builds a three-month window ending at that month.
+3. Reads the user's transactions and keeps only the window.
+4. Reuses `buildSummary` for totals and category breakdown.
+5. Counts `activeMonths` (months with at least one transaction) and uses that divisor for monthly averages.
+6. Reads the reference month's budgets to detect warning/over-budget categories and avoid duplicate suggestions.
+7. Generates tips and up to three suggested budgets.
+
+Tip types:
+
+- `no-data` — no transactions in the window.
+- `overspending` — expenses exceed income.
+- `low-savings` — savings rate below 20%.
+- `positive-savings` — savings rate at least 20%.
+- `top-category` — largest expense category.
+- `budget-warning:<category>` — 80%-100% of a budget used.
+- `budget-over:<category>` — budget exceeded.
+- `no-budgets` — no budgets for the reference month.
+
+Suggested budgets use the category's monthly average and propose a 10% reduction. This is deterministic and easy to test.
+
 ### `src/routes/`
 
 Routes map HTTP methods and paths to controller functions. They also attach route-specific middleware.
@@ -491,7 +547,7 @@ Route order matters. For example, a literal route such as `/summary` must be reg
 
 #### `src/routes/summary.routes.js`
 
-Requires auth, then `GET /summary`.
+Requires auth, validates that no query parameters were supplied, then `GET /summary`.
 
 #### `src/routes/budget.routes.js`
 
@@ -500,6 +556,10 @@ Requires auth, then:
 - `GET /budgets` → month validation + list.
 - `POST /budgets` → create validation + create.
 - `PATCH /budgets/:id` → update validation + update.
+
+#### `src/routes/insights.routes.js`
+
+Requires auth, validates the optional `month` query parameter, then `GET /insights`.
 
 ### `src/middleware/`
 
@@ -536,6 +596,14 @@ They check types, ranges, lengths, allowed fields, supported query parameters, d
 #### `src/middleware/validateBudget.middleware.js`
 
 Validates budget creation, updates, and the optional month filter. Unknown fields and query parameters are rejected.
+
+#### `src/middleware/validateSummary.middleware.js`
+
+The summary endpoint has no supported query parameters. This middleware rejects any that are supplied instead of silently ignoring them and returning all-time totals.
+
+#### `src/middleware/validateInsights.middleware.js`
+
+Allows only the optional `month` query parameter, validates `YYYY-MM`, and rejects unknown parameters with a `400`.
 
 #### `src/middleware/notFound.middleware.js`
 
@@ -583,6 +651,10 @@ Calls the summary service and sets `X-Summary-Cache: HIT|MISS`.
 
 Creates, lists, and updates budgets. The list response includes totals and each budget's spending data.
 
+#### `src/controllers/insights.controller.js`
+
+Passes the optional `month` query parameter to the insights service and returns the generated tips and suggested budgets.
+
 ### `src/app.js`
 
 The application composition root:
@@ -593,9 +665,10 @@ The application composition root:
 4. Registers CORS.
 5. Parses JSON with a size limit.
 6. Registers the rate limiter.
-7. Registers route modules.
-8. Registers 404 handling.
-9. Registers the global error handler.
+7. Serves static files from `public/` (the optional browser UI).
+8. Registers route modules.
+9. Registers 404 handling.
+10. Registers the global error handler.
 
 Why this order?
 
@@ -603,6 +676,7 @@ Why this order?
 - CORS should run before route responses.
 - Body parsing must happen before validation/controllers.
 - Rate limiting should protect routes.
+- Static assets are served before API routes; unmatched paths fall through.
 - Auth/validation are route-specific.
 - 404 must come after all valid routes.
 - Error handling must be last.
@@ -624,23 +698,27 @@ Tests never touch your real data.
 
 #### `tests/users.test.js`
 
-Covers registration success, validation failures, duplicate email, login success/failure, password hash non-exposure, and malformed JSON.
+Covers registration success, validation failures, unknown fields, duplicate email, login success/failure, bcrypt byte limits, oversized bodies, password hash non-exposure, and malformed JSON.
 
 #### `tests/transactions.test.js`
 
-Covers auth requirements, create, validation, user isolation, filters, get one, update, delete, and missing IDs.
+Covers auth requirements, malformed/expired/missing-user tokens, create, validation, unknown fields, user isolation, filters, get one, update, delete, and missing IDs.
 
 #### `tests/summary.test.js`
 
-Covers summary math, category grouping, monthly trends, empty summaries, caching, cache invalidation, and user isolation.
+Covers summary math, category grouping, monthly trends, empty summaries, caching, cache invalidation after create/update/delete, CORS-exposed cache headers, and user isolation.
 
 #### `tests/budgets.test.js`
 
-Covers auth, creation, duplicate prevention, validation, spending calculations, update/status transitions, and user isolation.
+Covers auth, creation, duplicate prevention, validation, spending calculations, update/status transitions, duplicate update prevention, and user isolation.
+
+#### `tests/insights.test.js`
+
+Covers auth, month validation, the default month, no-data behavior, totals, saving tips, suggested budgets, overspending warnings, and user isolation.
 
 #### `tests/health.test.js`
 
-Covers health, 404 responses, CORS headers, and preflight.
+Covers health, the browser UI and its static assets, 404 responses, CORS headers, and preflight.
 
 ---
 
@@ -654,12 +732,13 @@ Global order in `src/app.js`:
 | 2 | `cors` | Adds browser access headers and answers preflight requests. |
 | 3 | `express.json` | Turns the raw JSON body into `req.body`. |
 | 4 | `apiLimiter` | Rejects floods early. |
-| 5 | Routers | Match URL + method. |
-| 6 | `authenticate` | Route-level: proves who the user is. |
-| 7 | Validation middleware | Route-level: rejects bad input before business logic. |
-| 8 | Controller | Sends the response. |
-| 9 | `notFound` | Only runs if no route matched. |
-| 10 | `errorHandler` | Catches every forwarded error. |
+| 5 | `express.static` | Serves the browser UI; unmatched files fall through. |
+| 6 | Routers | Match URL + method. |
+| 7 | `authenticate` | Route-level: proves who the user is. |
+| 8 | Validation middleware | Route-level: rejects bad input before business logic. |
+| 9 | Controller | Sends the response. |
+| 10 | `notFound` | Only runs if no route matched. |
+| 11 | `errorHandler` | Catches every forwarded error. |
 
 If the error handler were registered before the routes, errors from later routes would go to Express's default HTML error page instead of our JSON handler.
 
@@ -724,15 +803,16 @@ Authentication answers: **Who are you?**
 
 1. Registration stores a bcrypt hash, never the plain password.
 2. Login compares the supplied password using `bcrypt.compare`.
-3. On success, the server signs a JWT containing the user's ID.
-4. The client sends the token on later requests:
+3. Unknown emails still run a comparison against a dummy hash so response timing does not obviously reveal registered addresses.
+4. On success, the server signs a JWT containing the user's ID.
+5. The client sends the token on later requests:
 
 ```http
 Authorization: Bearer <token>
 ```
 
-5. `auth.middleware.js` verifies the signature and expiry.
-6. The server loads the user by ID and sets `req.user`.
+6. `auth.middleware.js` verifies the signature and expiry.
+7. The server loads the user by ID and sets `req.user`.
 
 ### Authorization
 
@@ -791,6 +871,11 @@ GET /summary
 POST/GET/PATCH /budgets
     -> reads/writes budgets.json
     -> reads transactions.json to calculate spending
+
+GET /insights
+    -> reads transactions.json for the 3-month window
+    -> reads budgets.json for the reference month
+    -> calculates totals, tips, and suggested budgets
 ```
 
 Important relationships:
@@ -801,6 +886,23 @@ Important relationships:
 - Budget spending is calculated, not stored. If a transaction is added later, the next budget request recalculates it.
 - Summary spending is calculated, not stored. The cache is only a performance optimization.
 - There are no enforced foreign keys in JSON. A transaction's `userId` should match a user, but the file store does not enforce that. Auth prevents new orphan records, but old/manual data can be inconsistent.
+
+### Browser test UI
+
+`public/app.js` is a separate client of the same JSON API:
+
+```text
+Browser form
+    -> public/app.js fetch("/transactions")
+    -> Authorization: Bearer <JWT>
+    -> Express route -> middleware -> controller -> service -> data/*.json
+    -> JSON response
+    -> public/app.js updates the DOM
+```
+
+The UI never imports server code. It only knows the public HTTP contract. That is the same relationship a React or mobile client would have.
+
+The JWT is stored in `localStorage` for demo convenience. This means JavaScript on the page can read it. A production design would use an HttpOnly cookie or a backend-for-frontend session instead.
 
 ---
 
@@ -977,41 +1079,60 @@ Create two users and prove that one cannot see the other's transaction. Then tes
 25. `src/utils/cache.js`
 26. `src/services/summary.service.js`
 27. `src/controllers/summary.controller.js`
-28. `src/routes/summary.routes.js`
+28. `src/middleware/validateSummary.middleware.js`
+29. `src/routes/summary.routes.js`
 
 Call `/summary` twice and compare `X-Summary-Cache`. Add a transaction and call again.
 
 ### Session 7 — Budgets
 
-29. `src/models/budget.model.js`
-30. `src/services/budget.service.js`
-31. `src/middleware/validateBudget.middleware.js`
-32. `src/controllers/budget.controller.js`
-33. `src/routes/budget.routes.js`
+30. `src/models/budget.model.js`
+31. `src/services/budget.service.js`
+32. `src/middleware/validateBudget.middleware.js`
+33. `src/controllers/budget.controller.js`
+34. `src/routes/budget.routes.js`
 
 Create a budget, add expenses, and watch `spent`, `remaining`, `percentUsed`, and `status`.
 
-### Session 8 — Global behavior
+### Session 8 — Insights
 
-34. `src/middleware/logger.middleware.js`
-35. `src/middleware/rateLimit.middleware.js`
-36. `src/middleware/notFound.middleware.js`
-37. `src/middleware/error.middleware.js`
+35. `src/services/insights.service.js`
+36. `src/middleware/validateInsights.middleware.js`
+37. `src/controllers/insights.controller.js`
+38. `src/routes/insights.routes.js`
+
+Create transactions across three months, add a budget, and explain each tip and suggested budget. Then call the endpoint as a second user and confirm the response contains no shared data.
+
+### Session 9 — Global behavior
+
+39. `src/middleware/logger.middleware.js`
+40. `src/middleware/rateLimit.middleware.js`
+41. `src/middleware/notFound.middleware.js`
+42. `src/middleware/error.middleware.js`
 
 Review the order in `src/app.js` and explain why each line is where it is.
 
-### Session 9 — Tests and documentation
+### Session 10 — Tests and documentation
 
-38. `tests/helpers/app.js`
-39. `tests/users.test.js`
-40. `tests/transactions.test.js`
-41. `tests/summary.test.js`
-42. `tests/budgets.test.js`
-43. `tests/health.test.js`
-44. `README.md`
-45. `LEARNING_GUIDE.md`
+43. `tests/helpers/app.js`
+44. `tests/users.test.js`
+45. `tests/transactions.test.js`
+46. `tests/summary.test.js`
+47. `tests/budgets.test.js`
+48. `tests/insights.test.js`
+49. `tests/health.test.js`
+50. `README.md`
+51. `LEARNING_GUIDE.md`
 
 Run `npm test`, then pick one test and trace it through every layer.
+
+### Session 11 — Browser test UI
+
+52. `public/index.html`
+53. `public/styles.css`
+54. `public/app.js`
+
+Run `npm start`, open `http://localhost:3000`, and use the UI as a real client. Then compare a form submission with the equivalent `curl` request in the README.
 
 ---
 

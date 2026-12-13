@@ -35,10 +35,6 @@ const set = (key, value, ttlMs) => {
   });
 };
 
-const deleteKey = (key) => {
-  store.delete(key);
-};
-
 // Invalidate every summary cache entry belonging to one user.
 const deleteByPrefix = (prefix) => {
   for (const key of store.keys()) {
@@ -48,17 +44,8 @@ const deleteByPrefix = (prefix) => {
   }
 };
 
-const clear = () => {
-  store.clear();
-};
-
-const size = () => store.size;
-
 module.exports = {
   get,
   set,
-  delete: deleteKey,
   deleteByPrefix,
-  clear,
-  size,
 };

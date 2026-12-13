@@ -1,9 +1,8 @@
 const env = require("../config/env");
 const cache = require("../utils/cache");
+const { summaryCacheKey } = require("../utils/summaryCache");
 const { roundMoney } = require("../utils/validators");
 const transactionService = require("./transaction.service");
-
-const summaryCacheKey = (userId) => `summary:${userId}`;
 
 /**
  * Build totals, category spending, and monthly trends from transactions.

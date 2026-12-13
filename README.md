@@ -1,6 +1,6 @@
 # FinEdge Personal Finance Expense Tracker API
 
-A beginner-friendly REST API for tracking personal income, expenses, monthly summaries, and budgets. The project uses **Node.js**, **Express 5**, **CommonJS**, **JWT authentication**, and **JSON-file persistence** so a frontend developer can study a complete backend without first learning a database.
+A beginner-friendly REST API for tracking personal income, expenses, monthly summaries, and budgets. The project uses **Node.js**, **Express 5**, **CommonJS**, **JWT authentication**, and **JSON-file persistence** so a frontend developer can study a complete backend without first learning a database. An optional no-build browser UI is included for manual testing.
 
 > This is a learning project, not a production-ready banking system. Please read [Known limitations](#known-limitations) before deploying it.
 
@@ -15,6 +15,7 @@ A beginner-friendly REST API for tracking personal income, expenses, monthly sum
 - [Getting started](#getting-started)
 - [Environment configuration](#environment-configuration)
 - [Running the application](#running-the-application)
+- [Browser test UI](#browser-test-ui)
 - [Running tests](#running-tests)
 - [API conventions](#api-conventions)
 - [API endpoints](#api-endpoints)
@@ -23,6 +24,7 @@ A beginner-friendly REST API for tracking personal income, expenses, monthly sum
   - [Transactions](#transactions)
   - [Summary](#summary)
   - [Budgets](#budgets)
+  - [Insights](#insights)
 - [End-to-end example](#end-to-end-example)
 - [Data persistence and limitations](#data-persistence-and-limitations)
 - [Security notes](#security-notes)
@@ -44,8 +46,10 @@ FinEdge lets a user:
 4. Filter transactions by type, category, date, month, search text, and date range.
 5. View a financial summary with totals, category spending, and monthly trends.
 6. Create monthly category budgets and track spending against them.
+7. Receive rule-based saving tips and suggested monthly budgets based on recent spending.
+8. Exercise the API through a small browser UI served at the same address.
 
-Every transaction, summary, and budget is scoped to the authenticated user. A user cannot read, update, or delete another user's records.
+Every transaction, summary, budget, and insight response is scoped to the authenticated user. A user cannot read, update, or delete another user's records.
 
 The project follows an MVC-style structure with an additional service layer:
 
@@ -69,7 +73,7 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
 - User registration with input validation and bcrypt password hashing.
 - Case-insensitive duplicate email prevention.
 - Login with bcrypt password comparison and JWT issuance.
-- JWT-protected transaction, summary, and budget endpoints.
+- JWT-protected transaction, summary, budget, and insights endpoints.
 - Full transaction CRUD:
   - Create, list, view, update, and delete.
   - Validation for type, amount, category, description, and date.
@@ -83,6 +87,13 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
   - Create and list budgets.
   - Update budgets.
   - Live spending, remaining amount, percentage used, and status.
+- Rule-based insights:
+  - Saving tips based on recent income, expenses, and budget usage.
+  - Suggested monthly budgets for top spending categories without a budget.
+  - No external AI service receives financial data.
+- Optional no-build browser test UI served at `/`:
+  - Register/login, add and delete transactions, summary cards, budgets, and insights.
+  - Plain HTML, CSS, and JavaScript with no extra dependencies.
 - In-memory TTL cache for `/summary`, with invalidation after transaction changes.
 - Consistent success and error response objects.
 - Custom error class and global error-handling middleware.
@@ -112,6 +123,7 @@ For a detailed walkthrough, read [LEARNING_GUIDE.md](LEARNING_GUIDE.md).
 | Environment variables | `dotenv` |
 | Tests | `node:test`, `node:assert`, `supertest` |
 | Development reload | `nodemon` |
+| Browser test UI | Plain HTML, CSS, and JavaScript (no build step) |
 
 No TypeScript, no database, and no frontend build tooling are required.
 
@@ -133,6 +145,10 @@ FinEdge-personal-finance-expense-tracker-api/
 │   ├── users.json               # Runtime data (ignored by Git, auto-created)
 │   ├── transactions.json        # Runtime data (ignored by Git, auto-created)
 │   └── budgets.json             # Runtime data (ignored by Git, auto-created)
+├── public/
+│   ├── index.html               # Browser test UI markup
+│   ├── styles.css               # UI styles
+│   └── app.js                   # UI logic and API calls
 ├── src/
 │   ├── app.js                   # Express app and middleware wiring
 │   ├── config/
@@ -141,17 +157,20 @@ FinEdge-personal-finance-expense-tracker-api/
 │   │   ├── user.controller.js
 │   │   ├── transaction.controller.js
 │   │   ├── summary.controller.js
+│   │   ├── insights.controller.js
 │   │   └── budget.controller.js
 │   ├── services/
 │   │   ├── user.service.js
 │   │   ├── transaction.service.js
 │   │   ├── summary.service.js
+│   │   ├── insights.service.js
 │   │   └── budget.service.js
 │   ├── routes/
 │   │   ├── health.routes.js
 │   │   ├── user.routes.js
 │   │   ├── transaction.routes.js
 │   │   ├── summary.routes.js
+│   │   ├── insights.routes.js
 │   │   └── budget.routes.js
 │   ├── middleware/
 │   │   ├── auth.middleware.js
@@ -161,7 +180,9 @@ FinEdge-personal-finance-expense-tracker-api/
 │   │   ├── rateLimit.middleware.js
 │   │   ├── validateUser.middleware.js
 │   │   ├── validateTransaction.middleware.js
-│   │   └── validateBudget.middleware.js
+│   │   ├── validateBudget.middleware.js
+│   │   ├── validateSummary.middleware.js
+│   │   └── validateInsights.middleware.js
 │   ├── models/
 │   │   ├── user.model.js
 │   │   ├── transaction.model.js
@@ -171,6 +192,7 @@ FinEdge-personal-finance-expense-tracker-api/
 │       ├── asyncHandler.js
 │       ├── cache.js
 │       ├── fileStore.js
+│       ├── summaryCache.js
 │       ├── token.js
 │       └── validators.js
 └── tests/
@@ -180,6 +202,7 @@ FinEdge-personal-finance-expense-tracker-api/
     ├── transactions.test.js
     ├── summary.test.js
     ├── budgets.test.js
+    ├── insights.test.js
     └── health.test.js
 ```
 
@@ -215,7 +238,7 @@ npm install
 cp .env.example .env
 ```
 
-Then edit `.env` and set a long random `JWT_SECRET`. On macOS/Linux you can generate one with:
+Then edit `.env` and set a long random `JWT_SECRET`. The placeholder in `.env.example` is intentionally too short for production, so the server will refuse to start in production until you replace it. On macOS/Linux you can generate one with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -293,6 +316,27 @@ Stop the server with `Ctrl+C`.
 
 ---
 
+## Browser test UI
+
+The repository includes a small browser UI in `public/`. Express serves it from the same process, so there is no separate frontend install, dev server, or build step.
+
+1. Start the API with `npm start`.
+2. Open `http://localhost:3000`.
+3. Register a new account, or log in with an existing one.
+
+The UI supports:
+
+- Registration, login, and logout.
+- Adding income and expense transactions.
+- Deleting transactions.
+- Summary cards and a spending-by-category breakdown.
+- Creating monthly budgets and viewing progress/status.
+- Viewing saving tips and suggested budgets from `/insights`.
+
+The demo stores the JWT in browser `localStorage` for simplicity. That is acceptable for local testing, but a production frontend should use an HttpOnly cookie session or a backend-for-frontend pattern instead. API calls are made with relative URLs, so the UI works only when it is served by this Express app.
+
+---
+
 ## Running tests
 
 The test suite uses Node's built-in test runner and `supertest`. Tests use a temporary data directory, so they never modify your real `data/*.json` files.
@@ -307,32 +351,35 @@ Watch mode:
 npm run test:watch
 ```
 
-The suite currently contains **37 tests** covering:
+The suite currently contains **53 tests** covering:
 
 - Successful and failed user registration.
-- Validation errors.
+- Validation errors, unknown fields, and oversized bodies.
 - Duplicate email prevention.
-- Login success and failure.
+- Login success, failure, validation, and bcrypt byte limits.
 - Password-hash non-exposure.
 - Malformed JSON.
-- Authentication requirements.
+- Authentication requirements, malformed headers, expired tokens, and missing users.
 - Transaction create, list, get, update, and delete.
 - Missing transaction IDs.
 - Cross-user access rejection.
-- Filtering by user, type, category, date, month, range, and search.
-- Summary totals, category breakdown, and monthly trends.
-- Summary cache hits and invalidation.
+- Filtering by user, type, category, date, month, range, search, and combined filters.
+- Summary totals, category breakdown, monthly trends, and unsupported query rejection.
+- Summary cache hits, cache invalidation, and CORS-exposed cache headers.
 - Budget creation, duplicate prevention, validation, spending tracking, and status changes.
+- Duplicate budget category/month updates.
 - Cross-user budget access rejection.
+- Insights authentication, month validation, no-data behavior, totals, saving tips, suggested budgets, overspending warnings, and user isolation.
+- Browser UI HTML and static asset serving.
 - Health, 404, and CORS behavior.
 
 Example successful run:
 
 ```text
-# tests 37
-# pass 37
+# tests 53
+# pass 53
 # fail 0
-# duration_ms 288.45125
+# duration_ms 387.382
 ```
 
 ---
@@ -347,7 +394,7 @@ http://localhost:3000
 
 ### Authentication
 
-Registration and login are public. All other endpoints require a JWT:
+Registration, login, and `GET /health` are public. Transaction, summary, and budget endpoints require a JWT:
 
 ```http
 Authorization: Bearer <your-jwt-token>
@@ -573,7 +620,7 @@ Fields:
 | Field | Required | Rules |
 | --- | --- | --- |
 | `type` | Yes | `income` or `expense`. |
-| `amount` | Yes | Positive finite number that rounds to at least `0.01`; stored with at most 2 decimals. |
+| `amount` | Yes | Positive finite number; after rounding it must be finite and at least `0.01`. Stored with at most 2 decimals. |
 | `category` | Yes | Non-empty string, maximum 50 characters. |
 | `description` | No | String, maximum 500 characters. Defaults to `""`. |
 | `date` | No | Valid `YYYY-MM-DD`. Defaults to today. |
@@ -735,6 +782,8 @@ A repeat delete, or a missing ID, returns `404`.
 
 Returns analytics for the authenticated user's transactions.
 
+The endpoint accepts no query parameters. Unsupported parameters such as `?month=2026-01` are rejected with `400` instead of being silently ignored.
+
 **Response `200`**
 
 ```json
@@ -785,6 +834,7 @@ Notes:
 - `monthlySummary` is ordered from oldest to newest.
 - Results are cached in memory for `SUMMARY_CACHE_TTL_MS` (default 30 seconds).
 - The response header `X-Summary-Cache` is `HIT` or `MISS`.
+- Browser clients can read `X-Summary-Cache` because it is included in the CORS exposed headers.
 - Creating, updating, or deleting a transaction invalidates that user's cached summary.
 
 ---
@@ -808,7 +858,7 @@ Each budget is unique per user, category, and month. Categories are compared cas
 ```
 
 - `category`: required, 1-50 characters.
-- `amount`: required, positive number that rounds to at least `0.01`.
+- `amount`: required, positive number that rounds to a finite value of at least `0.01`.
 - `month`: optional `YYYY-MM`; defaults to the current month.
 
 **Response `201`**
@@ -907,6 +957,126 @@ Update `category`, `amount`, and/or `month`.
 - The budget must belong to the authenticated user; otherwise `404`.
 - Duplicate category/month combinations return `409`.
 - The response includes recalculated spending fields.
+
+---
+
+### Insights
+
+All insights require authentication. The endpoint is deterministic rule-based automation; it does not call an external AI service.
+
+#### `GET /insights`
+
+Returns saving tips and suggested monthly budgets based on the authenticated user's transactions for the reference month and the two preceding months.
+
+**Query parameters**
+
+| Parameter | Required | Rules |
+| --- | --- | --- |
+| `month` | No | Reference month in `YYYY-MM` format. Defaults to the current month. |
+
+Unknown query parameters and invalid months return `400`.
+
+**Example request**
+
+```http
+GET /insights?month=2026-03
+Authorization: Bearer <token>
+```
+
+**Response `200`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "referenceMonth": "2026-03",
+    "analysisWindow": {
+      "from": "2026-01",
+      "to": "2026-03",
+      "months": 3,
+      "activeMonths": 3
+    },
+    "totals": {
+      "income": 9000,
+      "expenses": 6300,
+      "savings": 2700,
+      "savingsRate": 30
+    },
+    "topCategories": [
+      {
+        "category": "Food",
+        "total": 3000,
+        "monthlyAverage": 1000,
+        "percentage": 47.62,
+        "hasBudgetForReferenceMonth": true
+      },
+      {
+        "category": "Rent",
+        "total": 3000,
+        "monthlyAverage": 1000,
+        "percentage": 47.62,
+        "hasBudgetForReferenceMonth": true
+      },
+      {
+        "category": "Transport",
+        "total": 300,
+        "monthlyAverage": 100,
+        "percentage": 4.76,
+        "hasBudgetForReferenceMonth": false
+      }
+    ],
+    "tips": [
+      {
+        "id": "positive-savings",
+        "severity": "success",
+        "title": "Savings rate on target",
+        "message": "You saved 30% of income over the last 3 active month(s). Keep it up."
+      },
+      {
+        "id": "top-category",
+        "severity": "info",
+        "title": "Food is your largest expense category",
+        "message": "Food accounts for 47.62% of spending (3000) and averages 1000 per month."
+      },
+      {
+        "id": "budget-warning:food",
+        "severity": "warning",
+        "title": "Food budget nearly used",
+        "message": "You have used 88.89% of your Food budget for 2026-03. 100 remains."
+      },
+      {
+        "id": "budget-over:rent",
+        "severity": "warning",
+        "title": "Rent budget exceeded",
+        "message": "You exceeded your Rent budget for 2026-03 by 100. You spent 1000 of 900 (111.11%)."
+      }
+    ],
+    "suggestedBudgets": [
+      {
+        "category": "Transport",
+        "monthlyAverage": 100,
+        "suggestedMonthlyBudget": 90,
+        "potentialMonthlySavings": 10,
+        "basedOnMonths": 3,
+        "reason": "Average Transport spending was 100 per active month. A 10% reduction would save about 10 per month."
+      }
+    ],
+    "generatedAt": "2026-12-13T09:00:00.000Z"
+  }
+}
+```
+
+How the analysis works:
+
+- The three-month window ends at `month` and includes that month plus the two preceding months.
+- `activeMonths` counts months in the window with at least one transaction. Averages use this number, so a new user is not diluted by empty months.
+- `savingsRate = (income - expenses) / income * 100`. It is `null` when there is no income.
+- Tips cover overspending, low or healthy savings rates, the largest expense category, budgets that are 80%-100% used, budgets over 100%, and users with no budgets.
+- Suggested budgets are generated for up to three top expense categories that do not already have a budget for the reference month.
+- The suggested amount is 10% below the category's monthly average, with a minimum of `0.01`.
+- If the window has no transactions, the response contains only a `no-data` tip.
+
+Insights are calculated from the user's own transactions and budgets on every request and are not cached.
 
 ---
 
@@ -1055,17 +1225,21 @@ Implemented protections:
 
 - Passwords are hashed with bcrypt and never returned in API responses.
 - Login uses a generic "Invalid email or password" message for unknown emails and wrong passwords.
+- Login performs a bcrypt comparison even for unknown emails to reduce timing-based account enumeration.
 - Duplicate emails are checked case-insensitively.
-- JWTs are signed with a secret from `process.env.JWT_SECRET`.
+- JWTs are signed with a secret from `process.env.JWT_SECRET` and verified with an explicit `HS256` algorithm.
+- JWTs are never accepted from cookies; the API expects the `Authorization` header.
 - User identity always comes from the verified token, not from an untrusted body/query parameter.
 - Cross-user access returns `404` to avoid revealing record existence.
 - Request validation rejects malformed types, impossible dates, unknown fields, and unsupported filters.
+- Insights are calculated locally from the user's own records; no financial data is sent to an external AI service.
 - JSON body size is limited.
 - CORS is configurable.
 - Basic global IP rate limiting is enabled.
 - Unknown routes and errors use a consistent safe response shape.
 - Request logs do not include request bodies, so passwords are not logged.
 - `.env`, `node_modules`, and runtime data JSON files are ignored by Git.
+- The demo UI stores its token in `localStorage`; replace this with an HttpOnly cookie session for production.
 
 Production checklist:
 
@@ -1085,10 +1259,13 @@ This project does **not** implement refresh tokens, token revocation, password r
 
 ## Known limitations
 
-- No frontend is included.
-- No user profile, logout, password change, or account deletion endpoint.
+- The browser UI is a local testing tool, not a production frontend. It stores the JWT in `localStorage` and does not implement CSRF protection or HttpOnly sessions.
+- No user profile, logout, password change, or account deletion endpoint. (The UI's logout only clears its local token.)
 - Only registration and login exist under `/users`.
 - Summary reflects all transactions for the user; it does not accept date-range filters yet.
+- Insights use a fixed three-month window and deterministic rules, not machine learning or forecasting. Suggested budgets are general heuristics, not financial advice.
+- Expenses are categorized manually; keyword-based auto-categorization is not implemented.
+- There are no real-time transaction updates (no SSE or WebSocket); clients must re-fetch.
 - Transaction list is not paginated.
 - Budgets cannot be deleted yet (create, list, and update are supported).
 - There is no `GET /budgets/:id` endpoint.
@@ -1115,8 +1292,12 @@ This project does **not** implement refresh tokens, token revocation, password r
 10. Add Docker and deployment configuration.
 11. Add integration tests against the real server.
 12. Add frontend friendly categories (enums or user-defined category records).
-13. Add recurring transactions and notifications.
-14. Add integer-based money storage for exact arithmetic.
+13. Add keyword-based auto-categorization for expenses.
+14. Add real-time transaction notifications using SSE or WebSocket.
+15. Add machine-learning spending forecasts and richer personalized recommendations.
+16. Add recurring transactions and notifications.
+17. Add integer-based money storage for exact arithmetic.
+18. Build a production frontend with secure cookie sessions and a component framework.
 
 ---
 

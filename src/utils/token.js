@@ -8,6 +8,7 @@ const env = require("../config/env");
  */
 const signToken = (userId) => {
   return jwt.sign({ userId }, env.jwtSecret, {
+    algorithm: "HS256",
     expiresIn: env.jwtExpiresIn,
   });
 };
@@ -17,7 +18,7 @@ const signToken = (userId) => {
  * different secret. The auth middleware catches that error and returns 401.
  */
 const verifyToken = (token) => {
-  return jwt.verify(token, env.jwtSecret);
+  return jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
 };
 
 module.exports = {

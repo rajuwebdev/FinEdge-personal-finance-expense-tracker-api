@@ -80,6 +80,17 @@ test("POST /budgets validates input and prevents duplicates", async () => {
     .send({ category: "Food", amount: 0.001, month: "2026-03" });
   assert.equal(amountThatRoundsToZero.status, 400);
 
+  const amountThatOverflows = await api
+    .post("/budgets")
+    .set(authHeader(token))
+    .send({ category: "Food", amount: 1e308, month: "2026-03" });
+  assert.equal(amountThatOverflows.status, 400);
+  assert.ok(
+    amountThatOverflows.body.errors.some(
+      (error) => error.message === "Amount is too large",
+    ),
+  );
+
   const unknownField = await api
     .post("/budgets")
     .set(authHeader(token))
@@ -202,6 +213,44 @@ test("PATCH /budgets/:id updates a budget and recalculates status", async () => 
     .set(authHeader(token))
     .send({ amount: 0 });
   assert.equal(invalidUpdate.status, 400);
+});
+
+test("PATCH /budgets/:id prevents duplicate category and month combinations", async () => {
+  const { token } = await registerAndLogin();
+
+  const food = await addBudget(token, {
+    category: "Food",
+    amount: 1000,
+    month: "2026-03",
+  });
+  const rent = await addBudget(token, {
+    category: "Rent",
+    amount: 800,
+    month: "2026-03",
+  });
+
+  assert.equal(food.status, 201);
+  assert.equal(rent.status, 201);
+
+  const duplicateCategory = await api
+    .patch(`/budgets/${rent.body.data.id}`)
+    .set(authHeader(token))
+    .send({ category: "food" });
+  assert.equal(duplicateCategory.status, 409);
+
+  const duplicateMonth = await api
+    .patch(`/budgets/${rent.body.data.id}`)
+    .set(authHeader(token))
+    .send({ category: "Food", month: "2026-03" });
+  assert.equal(duplicateMonth.status, 409);
+
+  const validChange = await api
+    .patch(`/budgets/${rent.body.data.id}`)
+    .set(authHeader(token))
+    .send({ category: "Housing", month: "2026-04" });
+  assert.equal(validChange.status, 200);
+  assert.equal(validChange.body.data.category, "Housing");
+  assert.equal(validChange.body.data.month, "2026-04");
 });
 
 test("users cannot list or update another user's budgets", async () => {

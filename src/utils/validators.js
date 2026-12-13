@@ -45,6 +45,26 @@ const roundMoney = (value) => {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 };
 
+// Shared amount validation for transactions and budgets. Returns a message
+// when invalid, or null when the value is safe to store.
+const amountValidationMessage = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "Amount must be a positive number";
+  }
+
+  const rounded = roundMoney(value);
+
+  if (!Number.isFinite(rounded)) {
+    return "Amount is too large";
+  }
+
+  if (rounded <= 0) {
+    return "Amount must be at least 0.01";
+  }
+
+  return null;
+};
+
 const validationError = (errors) => {
   return ApiError.badRequest("Validation failed", errors);
 };
@@ -57,5 +77,6 @@ module.exports = {
   currentDateString,
   currentMonthString,
   roundMoney,
+  amountValidationMessage,
   validationError,
 };

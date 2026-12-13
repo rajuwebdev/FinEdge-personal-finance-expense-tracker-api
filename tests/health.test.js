@@ -16,6 +16,28 @@ test("GET /health reports that the API is running", async () => {
   assert.ok(response.body.data.timestamp);
 });
 
+test("GET / serves the browser test UI", async () => {
+  const response = await api.get("/");
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers["content-type"], /text\/html/);
+  assert.match(response.text, /<title>FinEdge/);
+  assert.match(response.text, /src="\/app\.js"/);
+});
+
+test("browser UI assets are served", async () => {
+  const [stylesResponse, scriptResponse] = await Promise.all([
+    api.get("/styles.css"),
+    api.get("/app.js"),
+  ]);
+
+  assert.equal(stylesResponse.status, 200);
+  assert.match(stylesResponse.headers["content-type"], /text\/css/);
+  assert.equal(scriptResponse.status, 200);
+  assert.match(scriptResponse.headers["content-type"], /javascript/);
+  assert.match(scriptResponse.text, /refreshAll/);
+});
+
 test("unknown routes return a consistent 404 response", async () => {
   const response = await api.get("/does-not-exist");
 

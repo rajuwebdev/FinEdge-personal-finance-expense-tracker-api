@@ -65,6 +65,18 @@ test("POST /users rejects a short password", async () => {
   );
 });
 
+test("POST /users rejects unknown fields", async () => {
+  const response = await api.post("/users").send({
+    name: "Extra Fields",
+    email: uniqueEmail(),
+    password: "Password123!",
+    role: "admin",
+  });
+
+  assert.equal(response.status, 400);
+  assert.ok(response.body.errors.some((error) => error.field === "role"));
+});
+
 test("POST /users prevents duplicate email registration case-insensitively", async () => {
   const email = uniqueEmail();
   const payload = {
@@ -128,6 +140,41 @@ test("POST /users/login rejects a wrong password and unknown email", async () =>
     "Invalid email or password",
   );
   assert.equal(unknownEmail.body.message, "Invalid email or password");
+});
+
+test("POST /users/login validates credentials and rejects unknown fields", async () => {
+  const missing = await api.post("/users/login").send({});
+  assert.equal(missing.status, 400);
+  const missingFields = missing.body.errors.map((error) => error.field);
+  assert.ok(missingFields.includes("email"));
+  assert.ok(missingFields.includes("password"));
+
+  const tooLong = await api.post("/users/login").send({
+    email: uniqueEmail(),
+    password: "a".repeat(73),
+  });
+  assert.equal(tooLong.status, 400);
+  assert.ok(tooLong.body.errors.some((error) => error.field === "password"));
+
+  const unknownField = await api.post("/users/login").send({
+    email: uniqueEmail(),
+    password: "Password123!",
+    role: "admin",
+  });
+  assert.equal(unknownField.status, 400);
+  assert.ok(unknownField.body.errors.some((error) => error.field === "role"));
+});
+
+test("oversized JSON bodies return a consistent 413 error", async () => {
+  const response = await api.post("/users").send({
+    name: "x".repeat(11000),
+    email: uniqueEmail(),
+    password: "Password123!",
+  });
+
+  assert.equal(response.status, 413);
+  assert.equal(response.body.success, false);
+  assert.equal(response.body.message, "Request body is too large");
 });
 
 test("malformed JSON returns a consistent 400 error", async () => {

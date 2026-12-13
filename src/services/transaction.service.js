@@ -2,23 +2,14 @@ const path = require("path");
 
 const env = require("../config/env");
 const ApiError = require("../utils/ApiError");
-const cache = require("../utils/cache");
 const fileStore = require("../utils/fileStore");
+const { invalidateSummaryCache } = require("../utils/summaryCache");
 const {
   createTransaction,
   updateTransaction: applyTransactionUpdates,
 } = require("../models/transaction.model");
 
 const TRANSACTIONS_FILE = path.join(env.dataDir, "transactions.json");
-const SUMMARY_CACHE_PREFIX = (userId) => `summary:${userId}`;
-
-/**
- * Summary responses are cached. Any change to a user's transactions must
- * invalidate that user's cached summaries so the next request recalculates.
- */
-const invalidateSummaryCache = (userId) => {
-  cache.deleteByPrefix(SUMMARY_CACHE_PREFIX(userId));
-};
 
 const normalizeFilterValue = (value) => {
   return typeof value === "string" ? value.trim() : "";

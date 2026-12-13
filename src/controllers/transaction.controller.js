@@ -4,10 +4,11 @@ const transactionService = require("../services/transaction.service");
 
 const createTransaction = asyncHandler(async (req, res) => {
   const { userId, ...transactionData } = req.body;
+  const requestedUserId = typeof userId === "string" ? userId.trim() : userId;
 
   // The token decides who owns the transaction. If a client sends a userId,
   // it must match the authenticated user; we never trust it on its own.
-  if (userId && userId !== req.user.id) {
+  if (requestedUserId && requestedUserId !== req.user.id) {
     throw ApiError.forbidden(
       "You can only create transactions for your own account",
     );
@@ -27,10 +28,11 @@ const createTransaction = asyncHandler(async (req, res) => {
 
 const getTransactions = asyncHandler(async (req, res) => {
   const { userId, ...filters } = req.query;
+  const requestedUserId = typeof userId === "string" ? userId.trim() : userId;
 
   // Kept for clients that explicitly send ?userId=... . It is still safe
   // because the value must match the authenticated user.
-  if (userId && userId !== req.user.id) {
+  if (requestedUserId && requestedUserId !== req.user.id) {
     throw ApiError.forbidden(
       "You can only view your own transactions",
     );
